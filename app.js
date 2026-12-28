@@ -81,13 +81,13 @@ function writer({ ans, cue = "", full = [], done, own, line, limit }) {
 }
 
 /* ---------- progress: localStorage сразу, личная база как только ответит ---------- */
-const KEY = "my-c1-v1", blank = () => ({ w: {}, x: {}, done: {}, g: {}, n: {}, r: {}, days: {}, talks: [] });
+const KEY = "my-c1-v1", blank = () => ({ w: {}, x: {}, done: {}, g: {}, n: {}, v: {}, r: {}, days: {}, talks: [] });
 let S = blank();
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) {}
 let ref = null, ready = false, dirty = false, writing = false, timer = 0, cloud = "wait";
 const newer = (a = {}, b = {}) => { const o = { ...a }; for (const k in b) if (!o[k] || (b[k].t || 0) > (o[k].t || 0)) o[k] = b[k]; return o; };
 const later = (a = {}, b = {}) => { const o = { ...a }; for (const k in b) if (!o[k] || b[k] > o[k]) o[k] = b[k]; return o; };
-const merge = (a, b) => ({ w: newer(a.w, b.w), x: newer(a.x, b.x), g: newer(a.g, b.g), n: newer(a.n, b.n), done: later(a.done, b.done), r: later(a.r, b.r), days: later(a.days, b.days),
+const merge = (a, b) => ({ w: newer(a.w, b.w), x: newer(a.x, b.x), g: newer(a.g, b.g), n: newer(a.n, b.n), v: newer(a.v, b.v), done: later(a.done, b.done), r: later(a.r, b.r), days: later(a.days, b.days),
   talks: Object.values(Object.fromEntries([...(b.talks || []), ...(a.talks || [])].map(t => [t.t, t]))).sort((p, q) => p.t - q.t).slice(-20) });
 function save() { dirty = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} clearTimeout(timer); timer = setTimeout(push, 1200); }
 async function push() {
@@ -99,6 +99,21 @@ async function push() {
 const mark = () => { const e = $("#cloud"); if (e) e.textContent = cloud === "ok" ? "Прогресс сохраняется в вашем аккаунте и виден на всех устройствах." : cloud === "wait" ? "Подключаю сохранение…" : SOLO ? "Прогресс сохраняется в этом браузере. Перенести его на другое устройство можно в разделе «Ещё»." : "Прогресс пока сохраняется только в этом браузере."; };
 let lastMin = 0;
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { const m = Date.now() / 60000 | 0; if (m !== lastMin) { lastMin = m; S.days[day()] = (S.days[day()] || 0) + 1; save(); } }, true);
+
+/* Сделанные упражнения: S.v[набор].d["вид.слово"] = 1 верно, 0 была ошибка; "#вид" = который круг. Страница после перезагрузки показывает их сделанными. */
+const vd = sc => S.v[sc]?.d || {}, setV = (sc, k, x) => { S.v = { ...S.v, [sc]: { t: Date.now(), d: { ...vd(sc), [k]: x } } }; save(); };
+const redo = (sc, type, ids) => { const d = { ...vd(sc) }; for (const k in d) if (k.startsWith(type + ".") && (!ids || ids.includes(k.slice(type.length + 1)))) delete d[k]; d["#" + type] = (d["#" + type] || 0) + 1; S.v = { ...S.v, [sc]: { t: Date.now(), d } }; save(); };
+const was = (sc, type, id) => { if (!sc) return; const d = vd(sc), x = d[type + "." + id]; return x ?? (!d["#" + type] && (type === "cards" ? S.done[sc + ".cards"] : S.w[id]?.d?.[type]) ? 1 : undefined); };
+/* порядок в круге постоянный, поэтому после перезагрузки всё на своих местах */
+const mixed = (ws, sc, type) => { if (!sc) return shuffle(ws); const n = w => { let x = 7; for (const c of w.id + type + (vd(sc)["#" + type] || 0)) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0; return Math.imul(x ^ x >>> 13, 0x5bd1e995) >>> 0; }; return [...ws].sort((a, b) => n(a) - n(b)); };
+
+/* место на странице */
+const POS = "my-c1-pos"; let touched = false, back = null, posTimer = 0;
+addEventListener("pointerdown", () => { touched = true; back = null; }, true); addEventListener("wheel", () => { back = null; }, { passive: true });
+function place() { const top = [...document.querySelectorAll("[data-k]")].find(e => e.getBoundingClientRect().bottom > 90); return { hash: location.hash, d: state.d, y: scrollY, k: top && scrollY > 150 ? top.dataset.k : null, off: top ? top.getBoundingClientRect().top : 0, t: Date.now() }; }
+const keepPlace = () => { try { localStorage.setItem(POS, JSON.stringify(place())); } catch (e) {} };
+addEventListener("scroll", () => { if (back) return; clearTimeout(posTimer); posTimer = setTimeout(keepPlace, 250); }, { passive: true }); addEventListener("pagehide", keepPlace);
+function comeBack() { if (!back || back.hash !== location.hash) return; const e = back.k && [...document.querySelectorAll("[data-k]")].find(x => x.dataset.k === back.k); scrollTo(0, e ? scrollY + e.getBoundingClientRect().top - back.off : back.y); }
 
 /* ---------- возможности страницы ---------- */
 const cap = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
@@ -117,7 +132,7 @@ const capsReady = Promise.all([cap("sample").then(x => sample = x), cap("tts").t
       ready = true; cloud = "ok"; mark();
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
       if (first && was !== JSON.stringify(blank()) && was !== JSON.stringify(s.data?.())) { dirty = true; push(); }
-      if (first && ["", "home", "review"].includes(location.hash.slice(1))) route();
+      if (first && (["", "home", "review"].includes(location.hash.slice(1)) || !touched && /^#(day|lesson|gram)-/.test(location.hash))) { const b = back || place(); route(state.d); back = b; comeBack(); }
     }, () => { ready = false; cloud = "local"; mark(); });
   } catch (e) { cloud = "local"; mark(); }
 })();
@@ -244,26 +259,41 @@ const Q = {
     const c = btn("Проверить с Claude", async () => { const v = ta.value.trim(); if (!v || c.disabled) return; c.disabled = true; const ok = await checkSentence(v, w.en, "Answer the question about yourself: " + w.own, out); c.disabled = false; if (ok != null && first) { first = false; done(true); } }, "go");
     return [h("p", { cls: "en", style: "font-size:21px" }, w.own), h("p", { cls: "small mut" }, w.en + " · " + w.ru), ta, h("div", { cls: "row" }, c, micFor(ta)), out]; }
 };
-function runList(host, words, all, type, end) {
-  const miss = []; let n = 0;
-  host.replaceChildren(...shuffle(words).map(w => { let once = false; return h("div", { cls: "q" }, Q[type](w, ok => { if (once) return; once = true; hit(w.id, type, ok); if (!ok) miss.push(w); if (++n === words.length) end(miss); }, all)); }));
+/* уже сделанный вопрос: показываем с ответом */
+function solved(type, w, ok) {
+  const put = (t, a, b, o) => { const [x, , y] = t.split(a); return h("p", {}, x, h("b", { cls: "good" }, o), y); }, ans = t => h("div", { cls: "opts" }, h("button", { type: "button", cls: "ok", disabled: true }, t));
+  const body = { ruen: () => [h("p", {}, w.ru), ans(w.en)], def: () => [h("p", {}, w.def), ans(w.en)], hear: () => [h("p", {}, w.ex), ans(w.en)],
+    pick: () => put(w.pick, /\{\{|\}\}/, 0, w.pick.split(/\{\{|\}\}/)[1].split("|").find(x => x[0] === "*").slice(1)), fill: () => [put(w.fill, /\[\[|\]\]/, 0, w.fill.split(/\[\[|\]\]/)[1]), h("p", { cls: "small mut" }, w.ru)],
+    tf: () => [h("p", {}, w.tf[0]), ans(w.tf[1] ? "Верно" : "Ошибка"), w.tf[1] ? "" : h("p", { cls: "note" }, "Правильно: ", h("b", {}, w.tf[2]))], order: () => [h("p", { cls: "mut" }, w.ru), ans(w.order)],
+    sit: () => { const [a, b] = w.sit[0].split("___"); return h("p", {}, a, h("b", { cls: "good" }, w.sit[1]), b); }, tr: () => [h("p", {}, w.tr[0]), h("p", { cls: "en", style: "font-size:21px" }, w.tr[1])], own: () => h("p", { cls: "en", style: "font-size:21px" }, w.own) }[type]();
+  return h("div", { cls: "q" }, body, h("p", { cls: "note " + (ok ? "good" : "err") }, ok ? "Сделано." : "Была ошибка."));
 }
-function runMatch(host, words, end) {
-  if (words.length > 7) { const q = shuffle(words), miss = [], sets = []; while (q.length) sets.push(q.splice(0, 5)); let n = 0;
-    return host.replaceChildren(h("div", { cls: "stack", style: "gap:26px" }, sets.map(five => { const box = h("div", {}); runMatch(box, five, m => { miss.push(...m); if (++n === sets.length) end(miss); }); return box; }))); }
+function runList(host, words, all, type, end, sc) {
+  const miss = [], old = mixed(words, sc, type).map(w => [w, was(sc, type, w.id)]); let n = 0;
+  host.replaceChildren(...old.map(([w, o]) => { let q;
+    if (o !== undefined) { n++; if (!o) miss.push(w); q = solved(type, w, o); }
+    else { let once = false; q = h("div", { cls: "q" }, Q[type](w, ok => { if (once) return; once = true; hit(w.id, type, ok); if (sc) setV(sc, type + "." + w.id, ok ? 1 : 0); if (!ok) miss.push(w); if (++n === words.length) end(miss); }, all)); }
+    if (sc) q.dataset.k = sc + "|" + type + "." + w.id; return q; }));
+  if (old.length && old.every(x => x[1] !== undefined)) end(miss, true);
+}
+function runMatch(host, words, end, sc) {
+  if (words.length > 7) { const q = mixed(words, sc, "match"), miss = [], sets = []; while (q.length) sets.push(q.splice(0, 5)); let n = 0;
+    return host.replaceChildren(h("div", { cls: "stack", style: "gap:26px" }, sets.map(five => { const box = h("div", {}); runMatch(box, five, (m, quiet) => { miss.push(...m); if (++n === sets.length) end(miss, quiet); }, sc); return box; }))); }
   let sel = null, left = words.length; const wrong = new Set(), miss = [];
   const L = h("div", {}), R = h("div", {});
   const tap = (b, w, side) => { if (sel?.side === side || !sel) { sel?.b.classList.remove("sel"); sel = { b, w, side }; b.classList.add("sel"); return; }
     const o = sel; sel = null; o.b.classList.remove("sel");
-    if (o.w === w) { [b, o.b].forEach(x => { x.classList.add("ok"); x.disabled = true; }); const ok = !wrong.has(w.id); hit(w.id, "match", ok); if (!ok) miss.push(w); if (!--left) end(miss); }
+    if (o.w === w) { [b, o.b].forEach(x => { x.classList.add("ok"); x.disabled = true; }); const ok = !wrong.has(w.id); hit(w.id, "match", ok); if (sc) setV(sc, "match." + w.id, ok ? 1 : 0); if (!ok) miss.push(w); if (!--left) end(miss); }
     else { wrong.add(w.id); wrong.add(o.w.id); [b, o.b].forEach(x => { x.classList.add("bad"); setTimeout(() => x.classList.remove("bad"), 500); }); } };
-  shuffle(words).forEach(w => { const b = btn(w.en, () => tap(b, w, 0)); L.append(b); }); shuffle(words).forEach(w => { const b = btn(w.ru, () => tap(b, w, 1)); R.append(b); });
-  host.replaceChildren(h("div", { cls: "grid2" }, L, R));
+  const put = (to, t, w, side) => { const o = was(sc, "match", w.id), b = btn(t, () => tap(b, w, side), o === undefined ? "" : "ok", { disabled: o !== undefined }); to.append(b); };
+  shuffle(words).forEach(w => put(L, w.en, w, 0)); shuffle(words).forEach(w => put(R, w.ru, w, 1));
+  const g = h("div", { cls: "grid2" }, L, R); if (sc) g.dataset.k = sc + "|match." + words[0].id; host.replaceChildren(g);
+  const done = words.filter(w => was(sc, "match", w.id) !== undefined); left -= done.length; miss.push(...done.filter(w => !was(sc, "match", w.id))); if (!left) end(miss, true);
 }
 /* карточки: rate = [[подпись, оценка, класс]] ; mode "en" показывает английский первым */
 const SIDE = "my-c1-side";                        // какой стороной вверх лежат карточки: выбор запоминается
-function runCards(host, words, mode, rate, onRate, end) {
-  try { mode = localStorage.getItem(SIDE) || mode; } catch (e) {} let q = shuffle(words), open = false, total = words.length;
+function runCards(host, words, mode, rate, onRate, end, sc) {
+  try { mode = localStorage.getItem(SIDE) || mode; } catch (e) {} let q = mixed(words, sc, "cards").filter(w => !was(sc, "cards", w.id)), open = false, total = words.length, live = false;
   const draw = () => { if (!q.length) return end(); const w = q[0];
     const eng = (mode === "en") !== open, exs = [w.ex, ...(EXAMPLES[w.id] || [])].filter(Boolean);
     const card = h("button", { type: "button", cls: "card", on: () => { open = !open; draw(); } }, eng ? [h("span", { cls: "en" }, w.en), ...exs.map(x => h("span", { cls: "ex" }, x))] : h("span", { cls: "ru" }, w.ru));
@@ -272,17 +302,17 @@ function runCards(host, words, mode, rate, onRate, end) {
     host.replaceChildren(h("div", { cls: "stack cards" }, h("div", { cls: "row sp cardbar" }, h("span", { cls: "mut", "aria-label": `Осталось ${q.length} из ${total}` }, `${q.length} / ${total}`), turn, q.length > 1 ? mix : ""), card,
       h("div", { cls: "row" }, rate.map(([t, v, c]) => btn(t, () => { q.shift(); if (!onRate(w, v)) q.push(w); open = false; draw(); }, c))),
       eng && h("div", { cls: "row" }, ear(quietSay(w.en), "Слушать"), exs.length > 0 && ear(exs.join(" "), "Слушать примеры"))));
-    host.querySelector(".card").focus({ preventScroll: true }); };
+    if (live) host.querySelector(".card").focus({ preventScroll: true }); live = true; };
   draw();
 }
 
-const learnCards = (host, words, end) => runCards(host, words, "en", [["Ещё раз", 0], ["Знаю", 1, "go"]], (w, v) => { if (v) { const x = touch(w.id); if (!x.due) { x.due = day(1); x.box = 0; } save(); } return v; }, end);
+const learnCards = (host, words, end, sc) => runCards(host, words, "en", [["Ещё раз", 0], ["Знаю", 1, "go"]], (w, v) => { if (v) { const x = touch(w.id); if (!x.due) { x.due = day(1); x.box = 0; } save(); if (sc) setV(sc, "cards." + w.id, 1); } return v; }, end, sc);
 const recall = (host, ws, free, end) => runCards(host, ws, "ru", [["Не вспомнила", 0], ["С трудом", 1], ["Сразу", 2, "go"]], (w, v) => { const x = touch(w.id), W = [1, 3, 7, 16, 35, 70]; if (!v) { x.box = 0; x.due = day(); } else if (!free || x.due <= day()) { if (v === 2) x.box = Math.min(5, (x.box || 0) + 1); x.due = day(v === 2 ? W[x.box] : 1); } save(); return v; }, end);
 
 /* ---------- экраны ---------- */
 const app = $("#app");
 const go = to => { if (location.hash === "#" + to) route(); else location.hash = to; };
-const page = (...k) => { hush(); if (mic) { dict?.stop().catch(() => {}); mic = null; } app.replaceChildren(...k); scrollTo(0, 0); };
+const page = (...k) => { quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } app.replaceChildren(...k); scrollTo(0, 0); };
 const main = (...k) => h("main", { cls: "in stack" }, ...k);
 const glass = min => { const f = Math.min(1, min / 30), y = 168 - f * 104; return `<svg viewBox="0 0 210 210" role="img" aria-label="Сегодня ${min} из 30 минут"><defs><clipPath id="g"><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z"/></clipPath></defs><ellipse cx="98" cy="188" rx="92" ry="13" fill="#0b2745" opacity=".35"/><path d="M8 178h180q-6 17-32 17H40q-26 0-32-17z" fill="#fff"/><path d="M20 183h156" stroke="#c4d6ea" stroke-width="3"/><path d="M148 78h18q28 0 24 32t-38 32" fill="none" stroke="#fff" stroke-width="10" opacity=".9"/><g clip-path="url(#g)"><rect x="30" y="50" width="130" height="130" fill="#fff" opacity=".18"/><rect x="30" y="${y}" width="130" height="130" fill="#c9601c"/><rect x="30" y="${y}" width="130" height="7" fill="#f0a05c"/><path d="M112 50h26l-10 130h-22z" fill="#0b2745" opacity=".12"/><path d="M58 50h11l8 130H67z" fill="#fff" opacity=".35"/></g><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z" fill="none" stroke="#fff" stroke-width="5"/>${f > .3 ? '<path d="M78 44q-9-10 0-20t0-18M108 44q-9-10 0-20t0-18" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>' : ""}</svg>`; };
 const learned = l => l.words.filter(w => got(w.id) === FULL).length;
@@ -299,7 +329,7 @@ function home() {
       h("p", { cls: "small mut", id: "cloud" })));
   mark();
 }
-const about = (d, k) => ({ warm: "Вчерашние выражения и карточки", words: d.words.length ? "10 фраз: " + d.words.slice(0, 2).map(w => w[1]).join(", ") + "…" : "Фразы и слова недели вперемешку", vocab: d.words.length ? "10 слов: " + MORE[d.id].slice(2, 6).map(w => w[1]).join(", ") + "…" : "", gram: d.g ? d.g.name : "Ошибки недели и случайные вопросы", text: d.text.title, task: d.task.name, talk: d.talk })[k];
+const about = (d, k) => ({ warm: "Вчерашние выражения и карточки", words: d.words.length ? "10 фраз: " + d.words.slice(0, 2).map(w => w[1]).join(", ") + "…" : "Фразы и слова недели вперемешку", vocab: d.words.length ? "10 слов: " + MORE[d.id].slice(2, 6).map(w => w[1]).join(", ") + "…" : "", gram: d.g ? d.g.name : "Ошибки недели и случайные вопросы", text: d.text.title, shadow: "Повторять за голосом: 10 предложений и текст", task: d.task.name, talk: d.talk })[k];
 let jump = null;
 const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).sort(([a], [b]) => (a.day ?? 99) - (b.day ?? 99)).map(([l, i]) => h("button", { type: "button", on: () => go("lesson-" + (i + 1)) }, h("b", {}, l.title + (l.day == null ? "" : l.single ? ": слова" : ": фразы")), h("small", {}, `${l.ru}. ${plural(l.words.length, "выражение", "выражения", "выражений")}, ${l.src}`), h("span", { cls: "r" }, `выучено ${learned(l)} из ${l.words.length}`))));
 
@@ -310,11 +340,12 @@ function board(l, drills, { onHit } = {}) {
   const total = () => { sum.textContent = `Выучено ${learned(l)} из ${l.words.length}. Десять полосок у слова: пройдены все десять упражнений.`; };
   track.append(...l.words.map(row)); total();
   const secs = drills.map(([k, t], j) => { const host = h("div", {}), foot = h("div", { cls: "row" }), mark = h("small", { cls: "good" }, isDone(k) ? "пройдено" : "");
-    const finish = bad => { S.done[l.id + "." + k] = Date.now(); save(); mark.textContent = "пройдено"; total(); onHit?.();
-      foot.replaceChildren(h("span", { cls: bad?.length ? "err" : "good" }, bad?.length ? `Ошибок: ${bad.length}.` : "Без ошибок."), bad?.length ? btn(`Повторить ошибки (${bad.length})`, () => start(bad)) : "", btn("Заново", () => start(l.words), "quiet")); };
+    const again = ws => { redo(l.id, k, ws?.map(w => w.id)); start(ws || l.words); };
+    const finish = (bad, quiet) => { if (!quiet || !isDone(k)) { S.done[l.id + "." + k] = Date.now(); save(); } mark.textContent = "пройдено"; total(); if (!quiet) onHit?.();
+      foot.replaceChildren(h("span", { cls: bad?.length ? "err" : "good" }, bad?.length ? `Ошибок: ${bad.length}.` : "Без ошибок."), bad?.length ? btn(`Повторить ошибки (${bad.length})`, () => again(bad)) : "", btn("Заново", () => again(), "quiet")); };
     const start = words => { foot.replaceChildren();
-      if (k === "cards") learnCards(host, words, () => { S.done[l.id + ".cards"] = Date.now(); save(); mark.textContent = "пройдено"; onHit?.(); host.replaceChildren(h("div", { cls: "box row" }, h("span", {}, "Все карточки пройдены. Листайте вниз."), btn("Ещё круг", () => start(l.words)))); });
-      else if (k === "match") runMatch(host, words, finish); else runList(host, words, l.words, k, finish); };
+      if (k === "cards") learnCards(host, words, () => { if (!isDone(k)) { S.done[l.id + ".cards"] = Date.now(); save(); } mark.textContent = "пройдено"; onHit?.(); host.replaceChildren(h("div", { cls: "box row" }, h("span", {}, "Все карточки пройдены. Листайте вниз."), btn("Ещё круг", () => again()))); }, l.id);
+      else if (k === "match") runMatch(host, words, finish, l.id); else runList(host, words, l.words, k, finish, l.id); };
     start(l.words);
     return h("section", { cls: "drill" }, k === "cards" ? "" : h("h2", {}, `${j}. ${t} `, mark), HOW[k] ? h("p", { cls: "mut" }, HOW[k]) : "", host, foot); });
   const from = drills.findIndex(([k]) => !isDone(k)), jumpTo = from > 0 ? h("div", {}, btn(`Продолжить с упражнения ${from}: ${drills[from][1].toLowerCase()}`, () => secs[from].scrollIntoView(), "tea")) : "";
@@ -501,9 +532,9 @@ function speech(w) {
 function mono(w) { chat = null; page(main(h("h1", { style: "font-size:34px" }, w.q), h("p", { cls: "mut" }, "Попробуйте вставить: " + w.words.map(x => x[0]).join(", ")), speech(w), h("div", {}, btn("Другая тема", () => talk(), "quiet")))); }
 
 /* ---------- уроки по дням ---------- */
-const PARTS = [["warm", "Разминка", 3], ["words", "Фразы", 14], ["vocab", "Слова", 14], ["gram", "Грамматика", 7], ["text", "Текст", 5], ["task", "Задание C1", 4], ["talk", "Вслух", 2]];
+const PARTS = [["warm", "Разминка", 3], ["words", "Фразы", 14], ["vocab", "Слова", 14], ["gram", "Грамматика", 7], ["text", "Текст", 5], ["shadow", "Shadowing", 8], ["task", "Задание C1", 4], ["talk", "Вслух", 2]];
 const AGAIN = ["sit", "def", "ruen", "tr", "tf", "pick"];           // чем проверяем вчерашнее
-const dayDone = d => S.done[d.id + ".day"], partDone = (d, k) => S.done[d.id + ".p." + k];
+const dayDone = d => S.done[d.id + ".day"], partDone = (d, k) => (k === "words" || k === "vocab") && !d.review ? DAYDR.every(([x]) => S.done[d.id + (k === "vocab" ? "w." : ".") + x]) : S.done[d.id + ".p." + k];
 const isToday = t => { if (!t) return false; const a = new Date(t), b = new Date(); return a.toDateString() === b.toDateString(); };
 const curDay = () => DAYS.findIndex(d => !dayDone(d));
 const doneToday = () => DAYS.some(d => isToday(dayDone(d)));
@@ -516,9 +547,12 @@ const wordsOf = ids => LESSONS.filter(l => ids.includes(l.id) || l.single && ids
 
 /* вчерашние слова: сначала те, где были ошибки */
 const cases = (ws, n) => shuffle(ws).sort((a, b) => (S.w[b.id]?.m || 0) - (S.w[a.id]?.m || 0)).slice(0, n).map(w => [w, shuffle(AGAIN)[0]]);
-function runMix(host, items, all, end) {
+function runMix(host, items, all, end, sc) {
   let n = 0; const miss = [];
-  host.replaceChildren(...items.map(([w, k]) => { let once = false; return h("div", { cls: "q" }, h("p", { cls: "small mut" }, { sit: "Подставьте выражение", fill: "Соберите слово", tf: "Верно или ошибка?", pick: "Выберите слово", order: "Соберите фразу", tr: "Скажите по-английски", def: "Какое выражение описано?", ruen: "Как это по-английски?", hear: "Послушайте и выберите" }[k]), Q[k](w, ok => { if (once) return; once = true; hit(w.id, k, ok); if (!ok) miss.push(w); if (++n === items.length) end(miss); }, all)); }));
+  if (sc) { const old = vd(sc)["#items"]?.map(([id, k]) => [all.find(w => w.id === id), k]); if (old?.length && old.every(x => x[0])) items = old; else setV(sc, "#items", items.map(([w, k]) => [w.id, k])); }
+  const seen = ([w, k]) => sc ? vd(sc)[k + "." + w.id] : undefined, tag = (q, w, k) => { if (sc) q.dataset.k = sc + "|" + k + "." + w.id; return q; };
+  host.replaceChildren(...items.map(([w, k]) => { let once = false; const o = seen([w, k]); if (o !== undefined) { n++; if (!o) miss.push(w); return tag(solved(k, w, o), w, k); } return tag(h("div", { cls: "q" }, h("p", { cls: "small mut" }, { sit: "Подставьте выражение", fill: "Соберите слово", tf: "Верно или ошибка?", pick: "Выберите слово", order: "Соберите фразу", tr: "Скажите по-английски", def: "Какое выражение описано?", ruen: "Как это по-английски?", hear: "Послушайте и выберите" }[k]), Q[k](w, ok => { if (once) return; once = true; hit(w.id, k, ok); if (sc) setV(sc, k + "." + w.id, ok ? 1 : 0); if (!ok) miss.push(w); if (++n === items.length) end(miss); }, all)), w, k); }));
+  if (items.length && items.every(x => seen(x) !== undefined)) end(miss);
 }
 const next = (label, on, cls = "go") => h("div", { cls: "row", style: "margin-top:6px" }, btn(label, on, cls));
 
@@ -538,9 +572,13 @@ function runGram(host, d, end) {
   if (g) items = [...g.mc.map((m, i) => ["m" + i, m, g]), ...g.tr.map((m, i) => ["t" + i, m, g])];
   else { const pool = DAYS.filter(x => d.review.includes(x.id)).flatMap(x => { const b = S.g[x.id]?.bad || []; return [...x.g.mc.map((m, i) => ["m" + i, m, x.g, b.includes("m" + i)]), ...x.g.tr.map((m, i) => ["t" + i, m, x.g, b.includes("t" + i)])]; });
     items = shuffle([...shuffle(pool.filter(x => x[3])), ...shuffle(pool.filter(x => !x[3]))].slice(0, 10)); }
-  const done = key => v => { if (v) ok++; else bad.push(key); if (++n < items.length) return; S.g[d.id] = { ok, n, bad: g ? bad : [], t: Date.now() }; save(); score(foot, ok, items.length, bad.length && g ? "Ошибки вернутся в день закрепления." : ""); end(foot); };
+  const sc = d.id + ".gram", kid = (key, gg) => gg.t + "." + key;
+  if (!g) { const old = vd(sc)["#items"]?.map(([t, key]) => { const x = DAYS.find(x => x.g?.t === t); return x && [key, (key[0] === "m" ? x.g.mc : x.g.tr)[key.slice(1)], x.g]; }); if (old?.length && old.every(Boolean)) items = old; else setV(sc, "#items", items.map(x => [x[2].t, x[0]])); }
+  const count = (key, v) => { if (v) ok++; else bad.push(key); if (++n < items.length) return; S.g[d.id] = { ok, n, bad: g ? bad : [], t: Date.now() }; save(); score(foot, ok, items.length, bad.length && g ? "Ошибки вернутся в день закрепления." : ""); end(foot); };
+  const done = (key, gg) => v => { setV(sc, kid(key, gg), v ? 1 : 0); count(key, v); };
   host.replaceChildren(...(g ? [h("h2", {}, g.name), h("p", {}, g.intro), h("div", { cls: "rules" }, g.pts.map(([t, x, ex]) => h("section", {}, h("h3", {}, t), h("p", {}, x), ex.map(e => h("p", { cls: "ex" }, e))))), h("p", { cls: "box" }, h("b", {}, "Осторожно. "), g.trap), h("h2", { style: "margin-top:12px" }, "Проверим")] : [h("p", { cls: "mut" }, "Сначала то, где были ошибки, потом случайные вопросы недели.")]),
-    ...items.map(([key, m, gg]) => key[0] === "m" ? mcq(m, done(key)) : rewrite(m, gg.name, done(key))), foot);
+    ...items.map(([key, m, gg]) => { const o = vd(sc)[kid(key, gg)], q = o !== undefined ? shown(key[0] === "m" ? ["c", ...m] : ["r", ...m], o) : key[0] === "m" ? mcq(m, done(key, gg)) : rewrite(m, gg.name, done(key, gg)); q.dataset.k = sc + "|" + kid(key, gg); return q; }), foot);
+  for (const [key, , gg] of items) { const o = vd(sc)[kid(key, gg)]; if (o !== undefined) count(key, o); }
 }
 
 function runTask(host, d, end) {
@@ -560,9 +598,78 @@ function runTask(host, d, end) {
     const reveal = () => { let ok = 0; bar.hidden = true; msg.textContent = ""; for (const r of rows) { const g = good(r); if (g) ok++; r.i.readOnly = true; r.i.classList.remove("ok", "bad"); r.i.classList.add(g ? "ok" : "bad"); r.out.replaceChildren(r.n ? r.n + ". " : "", h("b", { cls: g ? "good" : "err" }, r.ans[0]), ". " + r.why); } fin(ok, rows.length); };
     const c = btn("Проверить", () => { for (const r of rows) { const g = good(r), v = r.i.value.trim(); r.i.classList.remove("ok", "bad"); if (v) r.i.classList.add(g ? "ok" : "bad"); } if (rows.every(good)) return reveal(); const no = rows.filter(r => !good(r)).length; msg.textContent = `Верно ${rows.length - no} из ${rows.length}. Остальное можно поправить: если буква распозналась неверно, сотрите и напишите ещё раз.`; }, "go");
     const bar = h("div", { cls: "row" }, c, btn("Показать ответы", reveal, "quiet"));
+    const sc = d.id + ".task"; rows.forEach((r, i) => { r.i.value = vd(sc)[i] || ""; r.i.addEventListener("input", () => setV(sc, i, r.i.value)); });
     for (const r of rows) r.i.after(btn("×", () => { if (!r.i.readOnly) { r.i.value = ""; r.i.classList.remove("ok", "bad"); r.i.focus(); } }, "quiet x", { "aria-label": "Стереть" }));
     host.replaceChildren(...head, ...view, bar, msg, foot);
   }
+}
+
+/* ---------- shadowing ---------- */
+const FOCUS = [["Связывание слов", "Согласный в конце слова перетекает в гласный следующего: «turned_out», «look_at_it» звучат как одно слово. Не делайте паузу между ними."],
+  ["Слабые слова", "To, of, for, and, a, was в потоке почти исчезают: «tə», «əv», «fə». Ударение падает только на слова со смыслом."],
+  ["Th", "Кончик языка между зубами. Think без голоса, this с голосом. Не «с», не «з» и не «ф»."],
+  ["W и V", "W начинается с округлых губ, как короткое «у»: weather, while. V это зубы на губе: very, vague."],
+  ["Звонкий конец слова", "По-русски конец слова оглушается, по-английски нет: bad не «бэт», have не «хэф». Гласный перед звонким звучит дольше."],
+  ["Долгие и короткие гласные", "Sheep и ship, fool и full отличаются не только длиной: в коротком звуке рот расслаблен."],
+  ["Мелодия утверждения", "Голос держится ровно и падает на последнем важном слове. Не поднимайте его в середине фразы, как в русском перечислении."],
+  ["Ударение внутри слова", "Ударный слог громче, выше и дольше, остальные сжимаются: unCERtainty, rePUtable. Проверяйте длинные слова."],
+  ["Звук R", "Язык не вибрирует и не касается нёба. В британском варианте r в конце слова не звучит: remember, before."],
+  ["H", "Лёгкий выдох, гораздо мягче русского «х»: how, hectic, somehow."],
+  ["Проглоченные T и D", "Перед согласным t и d почти не слышны: «las(t) night», «ol(d) man». Не добавляйте гласный между ними."],
+  ["Ритм", "Время между ударными словами примерно одинаковое, безударные между ними сжимаются. Отстукивайте ударные пальцем."],
+  ["Звук NG", "Sing, going: язык поднят сзади, «г» в конце не слышно."],
+  ["Паузы по смыслу", "Делите фразу на смысловые куски и дышите между ними, а не между словами."]];
+let turn = 0;                                      // растёт, когда звучащее нужно прервать
+const nap = ms => new Promise(r => setTimeout(r, ms));
+const lasts = (t, rate = 1) => (900 + t.split(" ").length * 400) / rate;
+async function voice(text, rate = 1) {
+  if (tts) { try { return await tts.speak(text, { language: "en", rate }); } catch (e) { if (!["not_granted", "unavailable"].includes(e?.code)) throw e; } }
+  if (!window.speechSynthesis) throw new Error("no voice");
+  await new Promise(done => { const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices(); u.lang = "en-GB"; u.rate = rate; u.voice = v.find(x => x.lang === "en-GB") || v.find(x => x.lang.startsWith("en")) || null; u.onend = u.onerror = done; setTimeout(done, lasts(text, rate) * 2 + 1500); speechSynthesis.cancel(); speechSynthesis.speak(u); });
+}
+const quietNow = () => { turn++; hush(); };
+/* какие слова образца расслышаны */
+function heardIn(target, said) { const t = target.split(" "), a = t.map(clean), b = clean(said).split(" "), m = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0)), eq = (x, y) => x === y || squash(x) === squash(y);
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) m[i][j] = eq(a[i], b[j]) ? 1 + m[i + 1][j + 1] : Math.max(m[i + 1][j], m[i][j + 1]);
+  let i = 0, j = 0, n = 0; const ok = a.map(x => !x); while (i < a.length && j < b.length) { if (eq(a[i], b[j])) { ok[i] = true; i++; j++; } else if (m[i + 1][j] >= m[i][j + 1]) i++; else j++; }
+  return { all: ok.every(Boolean), el: h("p", { style: "font-size:19px" }, ...t.flatMap((x, k) => [ok[k] ? x : h("b", { cls: "err" }, x), " "])) }; }
+/* запись себя: остаётся только на этой странице, никуда не отправляется */
+let rec = null; const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+function recorder(model) {
+  if (!canRecord) return [];
+  const out = h("span", { cls: "row" }), msg = h("span", { cls: "small mut" }); let url = null;
+  const b = btn("Записать себя", async () => {
+    if (rec) { rec.stop(); return; } quietNow();
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(st), parts = []; rec = r; b.textContent = "Остановить запись"; b.classList.add("on"); msg.textContent = "";
+      r.ondataavailable = e => parts.push(e.data); r.onstop = () => { rec = null; st.getTracks().forEach(t => t.stop()); b.textContent = "Записать ещё раз"; b.classList.remove("on"); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob(parts, { type: r.mimeType }));
+        const mine = () => new Promise(done => { const a = new Audio(url); a.onended = a.onerror = done; a.play().catch(done); }); out.replaceChildren(btn("Моя запись", () => { quietNow(); mine(); }, ""), btn("Голос, потом я", async () => { quietNow(); const my = turn; try { await voice(model); } catch (e) {} if (my === turn) mine(); }, "")); };
+      r.start(); setTimeout(() => { if (rec === r) r.stop(); }, 90000);
+    } catch (e) { rec = null; b.hidden = true; msg.textContent = SOLO ? "Нет доступа к микрофону. Разрешите его в настройках браузера." : "Здесь запись недоступна. Она может работать, если открыть приложение в браузере, а не в программе Claude."; } }, "mic");
+  return [b, out, msg];
+}
+function runShadow(host, d, end) {
+  const sc = d.id + ".shadow", pool = d.review ? mixed(wordsOf(d.review), sc, "day").slice(0, 10) : LESSONS.find(l => l.id === d.id).words, i = DAYS.indexOf(d), [ft, fx] = FOCUS[i % FOCUS.length];
+  const total = pool.length + 1, cnt = h("p", { cls: "mut" }), upd = () => { const n = Object.keys(vd(sc)).filter(k => k[0] !== "#").length; cnt.textContent = `Готово ${n} из ${total}.`; if (n >= total) end(); };
+  const ready = key => { const b = btn(vd(sc)[key] ? "✓ Готово" : "Готово", () => { setV(sc, key, 1); b.textContent = "✓ Готово"; b.classList.add("ok"); upd(); }, vd(sc)[key] ? "ok" : "go"); return b; };
+  const live = (b, name, run) => async () => { if (b().dataset.on) { quietNow(); return; } quietNow(); const my = turn, el = b(); el.dataset.on = "1"; el.textContent = "Стоп"; try { await run(() => my === turn && el.isConnected); } catch (e) {} delete el.dataset.on; el.textContent = name; };
+  const mk = (name, run, cls) => { const b = btn(name, live(() => b, name, run), cls); return b; };
+  const speechBox = text => { const out = h("div", { cls: "stack" }), R = SOLO && (window.SpeechRecognition || window.webkitSpeechRecognition); const res = v => { const x = heardIn(text, v); return [x.el, h("p", { cls: "note " + (x.all ? "good" : "mut") }, x.all ? "Все слова распознались." : "Красные слова не распознались. Послушайте их ещё раз и повторите.")]; };
+    return [btn("Поймут ли меня?", () => { quietNow(); const ta = h("textarea", { id: "sh" + ++uid, rows: 2, "aria-label": "Что услышал микрофон", ...PEN }), show = h("div", { cls: "stack" });
+      const check = () => ta.value.trim() && show.replaceChildren(...res(ta.value));
+      const hear = R ? btn("Говорить", () => { const g = new R(); g.lang = "en-GB"; g.onresult = e => { ta.value = e.results[0][0].transcript; check(); }; g.onerror = () => { show.replaceChildren(h("p", { cls: "note" }, "Не получилось расслышать. Можно надиктовать с клавиатуры.")); }; g.start(); }, "tea") : dict ? micFor(ta, check) : "";
+      out.replaceChildren(h("p", { cls: "small mut" }, "Нажмите на поле, затем на микрофон на клавиатуре (язык English) и скажите предложение."), ta, h("div", { cls: "row" }, btn("Проверить", check, "go"), hear, R || !dict ? btn("Стереть всё", () => { ta.value = ""; show.replaceChildren(); }, "quiet") : ""), show); }, "quiet"), out]; };
+  const item = (w, n) => { const [ask, box] = speechBox(w.ex); const q = h("div", { cls: "q" }, h("p", { cls: "num" }, `${n + 1}. ${w.en}`), h("p", { cls: "en", style: "font-size:23px;line-height:1.35" }, w.ex),
+      h("div", { cls: "row" }, mk("Слушать", () => voice(w.ex)), mk("Медленно", () => voice(w.ex, .75)), mk("Повторить 3 раза", async on => { for (let k = 0; k < 3 && on(); k++) { await voice(w.ex, k ? 1 : .85); if (on()) await nap(lasts(w.ex) * 1.1); } })), h("div", { cls: "row" }, ...recorder(w.ex), ask), box, h("div", {}, ready(w.id))); q.dataset.k = sc + "|" + w.id; return q; };
+  /* текст по предложениям */
+  const lines = d.text.p.flatMap(p => { const t = p.replace(/\[\[\d+\|(.*?)\]\]/g, "$1").match(/.*?[.!?]+["”’]?(?=\s|$)|.+$/g).map(x => x.trim()).filter(Boolean); t[0] = "¶" + t[0]; return t; }), sp = lines.map(t => h("span", { cls: "ln", }, t.replace("¶", ""), " ")), text = lines.map(t => t.replace("¶", ""));
+  const paras = []; sp.forEach((e, k) => { if (lines[k][0] === "¶") paras.push(h("p", {})); paras[paras.length - 1].append(e); }); const art = h("div", { cls: "read shadow" }, paras); let rate = 1;
+  const light = k => sp.forEach((e, j) => { if (j === k) { e.dataset.now = "1"; const r = e.getBoundingClientRect(); if (r.top < 110 || r.bottom > innerHeight - 40) e.scrollIntoView({ block: "center", behavior: "smooth" }); } else delete e.dataset.now; });
+  const reading = gap => async on => { try { for (let k = 0; k < text.length && on(); k++) { light(k); await voice(text[k], rate); if (gap && on()) await nap(lasts(text[k], rate) * 1.05); } } finally { light(-1); } };
+  const speed = h("div", { cls: "row", role: "group", "aria-label": "Скорость" }, [[.8, "Медленнее"], [1, "Обычно"], [1.15, "Быстрее"]].map(([v, t]) => btn(t, e => { rate = v; [...e.currentTarget.parentNode.children].forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); }, "small pick", { "aria-pressed": String(v === 1) })));
+  const hide = btn("Спрятать текст", () => { const x = art.classList.toggle("blur"); hide.textContent = x ? "Показать текст" : "Спрятать текст"; }, "quiet"), whole = h("section", { cls: "drill" }, h("h2", {}, "Текст целиком"), h("p", { cls: "mut" }, "Сначала с паузами: голос говорит предложение, вы повторяете. Потом вместе с голосом, отставая на полсекунды. В последний раз спрячьте текст."), speed,
+    h("div", { cls: "row" }, mk("С паузами", reading(true), "go"), mk("Вместе с голосом", reading(false)), hide), art, h("div", { cls: "row" }, ...recorder(text.slice(0, 4).join(" "))), h("div", {}, ready("text"))); whole.dataset.k = sc + "|text";
+  host.replaceChildren(h("div", { cls: "box stack", style: "gap:8px" }, h("p", {}, h("b", {}, "Как делать. "), "Послушайте предложение, повторите сразу за голосом, копируя мелодию, ударения и паузы. Потом запишите себя и сравните с образцом."), h("p", {}, h("b", {}, `Сегодня следим: ${ft.toLowerCase()}. `), fx)), cnt, ...pool.map(item), whole,
+    h("p", { cls: "small mut" }, "Приложение слышит только слова: оно покажет, что распозналось, но не оценит звуки, ударение и мелодию. Их сравнивайте на слух с образцом. Записи остаются на этой странице и никуда не отправляются.")); upd();
 }
 
 function runTalk(host, d, end) {
@@ -576,29 +683,30 @@ function dayPage(i, at) {
   const d = DAYS[i]; if (!d) return program();
   const l = LESSONS.find(x => x.id === d.id), list = parts(d); let cur = at ?? list.findIndex(([k]) => !partDone(d, k)); if (cur < 0) cur = 0;
   const steps = h("div", { cls: "steps", role: "group", "aria-label": "Части урока" }), host = h("div", { cls: "stack" });
-  const nav = () => { steps.replaceChildren(...list.map(([k, t, m], j) => btn(`${t}, ${m} мин`, () => open(j), partDone(d, k) ? "done" : "", j === cur ? { "aria-current": "step" } : {}))); const c = steps.children[cur]; if (c) steps.scrollLeft = c.offsetLeft - steps.offsetLeft - 60; };
+  const nav = () => { steps.replaceChildren(...list.map(([k, t, m], j) => btn(partDone(d, k) ? `✓ ${t}` : `${t}, ${m} мин`, () => open(j), partDone(d, k) ? "done" : "", j === cur ? { "aria-current": "step" } : {}))); const c = steps.children[cur]; if (c) steps.scrollLeft = c.offsetLeft - steps.offsetLeft - 60; };
   const complete = k => { if (!partDone(d, k)) { S.done[d.id + ".p." + k] = Date.now(); save(); } nav(); };
   /* кнопка вперёд всегда стоит в самом низу страницы */
   const bar = h("div", { cls: "row", style: "margin-top:14px;padding-top:18px;border-top:1px solid var(--line)" });
-  const forward = () => { const j = cur + 1, k = list[cur][0], on = () => { if (k === "words" && !d.review || k === "vocab" || k === "talk") complete(k); j < list.length ? open(j) : finish(); }; bar.replaceChildren(btn(j < list.length ? "Дальше: " + list[j][1].toLowerCase() : "Закончить урок", on, j < list.length ? "go" : "tea")); };
+  const forward = () => { const j = cur + 1, k = list[cur][0], on = () => { if (k === "talk") complete(k); j < list.length ? open(j) : finish(); }; bar.replaceChildren(btn(j < list.length ? "Дальше: " + list[j][1].toLowerCase() : "Закончить урок", on, j < list.length ? "go" : "tea")); };
   function finish() { if (!dayDone(d)) { S.done[d.id + ".day"] = Date.now(); save(); } const g = S.g[d.id], t = S.g[d.id + "t"], tr = S.g[d.id + "x"], miss = list.filter(([k]) => !partDone(d, k)), row = (a, b) => h("div", {}, h("b", {}, a), h("span", { cls: "r" }, b));
-    page(main(h("h1", {}, `Урок ${i + 1} пройден`), miss.length > 0 && h("p", { cls: "mut" }, "Не открывали: " + miss.map(x => x[1].toLowerCase()).join(", ") + ". К ним можно вернуться."), h("div", { cls: "list" }, l && row("Новые фразы и слова", "20"), g && row("Грамматика", `${g.ok} из ${g.n}`), tr && row("Понимание текста", `${tr.ok} из ${tr.n}`), t && row("Задание C1", `${t.ok} из ${t.n}`)),
+    page(main(h("h1", {}, `Урок ${i + 1} пройден`), miss.length > 0 && h("p", { cls: "mut" }, "Не доделано: " + miss.map(x => x[1].toLowerCase()).join(", ") + ". К ним можно вернуться."), h("div", { cls: "list" }, l && row("Новые фразы и слова", "20"), g && row("Грамматика", `${g.ok} из ${g.n}`), tr && row("Понимание текста", `${tr.ok} из ${tr.n}`), t && row("Задание C1", `${t.ok} из ${t.n}`)),
       l && h("p", {}, "Завтра в разминке часть этих фраз и слов вернётся."), h("div", { cls: "row" }, DAYS[i + 1] ? btn("Взять следующий урок сейчас", () => go("day-" + (i + 2)), "go") : null, btn("На старт", () => go("home")), miss.length > 0 && btn("Вернуться к уроку", () => go("day-" + (i + 1)), "quiet")))); }
   /* вкладки «Фразы» и «Слова»: карточки и десять упражнений подряд */
-  const drills = (part, set) => host.replaceChildren(board(set, DAYDR, { onHit: () => { if (DAYDR.every(([k]) => S.done[set.id + "." + k])) complete(part); } }));
+  const drills = (part, set) => host.replaceChildren(board(set, DAYDR, { onHit: () => nav() }));
   const show = {
     warm(foot) { const prev = DAYS[i - 1], ws = d.review ? [] : prev ? prev.words.length ? wordsOf([prev.id]) : wordsOf(prev.review) : [], items = shuffle(cases(ws, 10)), ids = new Set(ws.map(w => w.id)), old = shuffle(due().filter(w => !ids.has(w.id))).slice(0, d.review ? 12 : 6), box = h("div", {}), deckBox = h("div", {}); let wait = (items.length ? 1 : 0) + (old.length ? 1 : 0); const fin = () => { if (--wait <= 0) complete("warm"); };
       host.replaceChildren(h("p", { cls: "mut" }, items.length ? "Вчерашние выражения в новых упражнениях." : wait ? "" : "Сегодня повторять нечего."), box, old.length ? h("h2", {}, "Карточки на сегодня") : "", deckBox, foot);
-      if (items.length) runMix(box, items, ws, fin); if (old.length) recall(deckBox, old, false, () => { deckBox.replaceChildren(h("p", { cls: "box" }, "Размялись.")); fin(); }); if (!wait) complete("warm"); },
+      if (items.length) runMix(box, items, ws, fin, d.id + ".warm"); if (old.length) recall(deckBox, old, false, () => { deckBox.replaceChildren(h("p", { cls: "box" }, "Размялись.")); fin(); }); if (!wait) complete("warm"); },
     words(foot) { const box = h("div", {}), top = h("div", {}); host.replaceChildren(top, box, foot);
-      if (d.review) { const ws = wordsOf(d.review), items = shuffle(cases(ws, 20)); top.append(h("p", { cls: "mut" }, "Фразы и слова недели вперемешку, сначала те, где были ошибки.")); return runMix(box, items, ws, miss => { score(foot, items.length - miss.length, items.length); complete("words", foot); }); }
+      if (d.review) { const ws = wordsOf(d.review), items = shuffle(cases(ws, 20)); top.append(h("p", { cls: "mut" }, "Фразы и слова недели вперемешку, сначала те, где были ошибки.")); return runMix(box, items, ws, miss => { score(foot, items.length - miss.length, items.length); complete("words", foot); }, d.id + ".mix"); }
       drills("words", l); },
     vocab(foot) { drills("vocab", LESSONS.find(x => x.id === d.id + "w")); },
     gram(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runGram(box, d, () => complete("gram", foot)); },
     text(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); readText(box, { key: d.id, title: d.text.title, text: d.text.p, mc: d.text.mc, words: d.gloss || [] }, false, ok => { S.g[d.id + "x"] = { ok, n: d.text.mc.length, t: Date.now() }; save(); complete("text", foot); }); },
+    shadow(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runShadow(box, d, () => complete("shadow")); },
     task(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runTask(box, d, () => complete("task", foot)); },
     talk(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runTalk(box, d, () => complete("talk", foot)); } };
-  function open(j) { cur = j; hush(); if (mic) { dict?.stop().catch(() => {}); mic = null; } nav(); forward(); show[list[j][0]](h("div", { cls: "stack" })); state.d = j; if (scrollY > 120) scrollTo(0, 0); }
+  function open(j) { cur = j; quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } nav(); forward(); show[list[j][0]](h("div", { cls: "stack" })); state.d = j; if (scrollY > 120) scrollTo(0, 0); }
   page(main(h("div", {}, h("p", { cls: "mut" }, `Урок ${i + 1}. ${d.ru}`), h("h1", { style: "font-size:28px" }, d.title)), steps, host, bar)); state.l = i; open(cur);
 }
 
@@ -634,6 +742,11 @@ function more() {
 const spread = s => { const m = s.match(/\[([^\[\]]*)\]/); return m ? m[1].split("|").flatMap(x => spread(s.slice(0, m.index) + x + s.slice(m.index + m[0].length))) : [s.replace(/\s+/g, " ").trim()]; };
 const rules = r => h("div", { cls: "rules" }, r.map(x => typeof x === "string" ? h("p", {}, x) : x[0] === "sch" ? h("p", { cls: "box" }, h("b", {}, x[1])) : x[0] === "en" ? h("div", {}, h("p", { cls: "ex" }, x[1]), h("p", { cls: "exru" }, x[2])) : h("div", { cls: "nope" }, h("p", {}, h("s", {}, x[1])), h("p", { cls: "ex" }, x[2]), h("p", { cls: "exru" }, x[3]))));
 const TASK = { o: "Соберите предложение", r: "Скажите иначе, начиная с данных слов", g: "Впишите слово", f: "Исправьте ошибку", t: "Переведите" };
+function shown(x, ok) {                          // сделанный вопрос с ответом
+  const k = x[0], first = t => spread(Array.isArray(t) ? t[0] : t)[0], s = k === "c" || k === "g" ? x[1] : x[3], a = k === "c" ? x[2].split("|").find(o => o[0] === "*").slice(1) : k === "o" ? x[1] : first(k === "k" ? x[4] : k === "r" ? x[3] : x[2]);
+  const gap = k === "c" || k === "g" || k === "k", [p, q] = gap ? s.split("___") : [], why = k === "o" || k === "t" ? "" : k === "c" || k === "g" || k === "f" ? x[3] : k === "r" ? x[4] : x[5];
+  return h("div", { cls: "q" }, k === "k" ? [h("p", {}, x[1]), h("p", { cls: "key" }, x[2])] : gap ? "" : h("p", {}, k === "o" ? x[2] : x[1]), gap ? h("p", {}, p, h("b", { cls: "good" }, a), q || "") : h("p", { cls: "en", style: "font-size:20px" }, a), h("p", { cls: "note mut" }, h("span", { cls: ok ? "good" : "err" }, ok ? "Сделано. " : "Была ошибка. "), why || ""));
+}
 function bigItem(x, name, done) {
   const why = h("p", { cls: "note mut" }), k = x[0], lab = TASK[k] ? h("p", { cls: "small mut" }, TASK[k]) : "";
   if (k === "c") return mcq(x.slice(1), done);
@@ -648,8 +761,8 @@ function bigItem(x, name, done) {
 function bigTopic(T, kw) {
   const key = (kw ? "kwt-" : "big-") + T.id, d = () => S.g[key]?.d || {}, all = T.parts.flatMap((p, i) => p.ex.map((x, j) => [i + "." + j, kw ? ["k", ...x] : x])), cnt = h("p", { cls: "mut" }), marks = {}, els = {}, end = h("div", { cls: "stack" });
   const count = () => { const v = all.filter(([k]) => k in d()), bad = v.filter(([k]) => !d()[k]); cnt.textContent = `Сделано ${v.length} из ${all.length}` + (v.length ? `, верно ${v.length - bad.length}` : "") + "."; return bad; };
-  const one = ([k, x], n) => { const m = marks[k] = h("small", { cls: "mut" }, k in d() ? d()[k] ? " сделано" : " была ошибка" : ""); const el = bigItem(x, T.name, v => { S.g[key] = { t: Date.now(), d: { ...d(), [k]: v ? 1 : 0 } }; save(); m.textContent = ""; count(); fin(); }); el.prepend(h("p", { cls: "num" }, `${n}`, m)); els[k] = el; return el; };
-  const fin = () => { const bad = count(); if (all.some(([k]) => !(k in d()))) return; if (!bad.length) return end.replaceChildren(h("p", { cls: "box" }, "Тема пройдена целиком, ошибок не осталось.")); end.replaceChildren(h("h2", {}, "Ошибки"), h("p", {}, `Осталось разобрать: ${bad.length}.`), h("div", {}, btn("Повторить ошибки", () => end.replaceChildren(h("h2", {}, "Ошибки ещё раз"), ...bad.map(b => one(b, all.findIndex(a => a[0] === b[0]) + 1))), "go"))); };
+  const one = ([k, x], n, fresh) => { const m = marks[k] = h("small", { cls: "mut" }); const el = !fresh && k in d() ? shown(x, d()[k]) : bigItem(x, T.name, v => { S.g[key] = { t: Date.now(), d: { ...d(), [k]: v ? 1 : 0 } }; save(); m.textContent = ""; count(); fin(); }); el.prepend(h("p", { cls: "num" }, `${n}`, m)); el.dataset.k = key + "|" + k; if (!fresh) els[k] = el; return el; };
+  const fin = () => { const bad = count(); if (all.some(([k]) => !(k in d()))) return; const anew = btn("Пройти тему заново", () => { S.g[key] = { t: Date.now(), d: {} }; save(); bigTopic(T, kw); }, "quiet"); if (!bad.length) return end.replaceChildren(h("p", { cls: "box" }, "Тема пройдена целиком, ошибок не осталось."), h("div", {}, anew)); end.replaceChildren(h("h2", {}, "Ошибки"), h("p", {}, `Осталось разобрать: ${bad.length}.`), h("div", {}, btn("Повторить ошибки", () => end.replaceChildren(h("h2", {}, "Ошибки ещё раз"), ...bad.map(b => one(b, all.findIndex(a => a[0] === b[0]) + 1, true))), "go"))); };
   let n = 0; const secs = T.parts.map((p, i) => h("section", { cls: "drill" }, h("p", { cls: "lvl" }, p.lvl || T.lvl), h("h2", {}, `${i + 1}. ${p.t}`), rules(p.rule), h("h3", {}, "Упражнения"), h("div", {}, p.ex.map((_, j) => { n++; return one(all[n - 1], n); }))));
   const from = all.findIndex(([k]) => !(k in d())); count(); const top = from > 0 ? h("div", {}, btn(`Продолжить с упражнения ${from + 1}`, () => els[all[from][0]].scrollIntoView(), "tea")) : "";
   page(main(h("div", {}, h("p", { cls: "mut" }, T.ru), h("h1", { style: "font-size:32px" }, T.name)), cnt, top, kw && h("details", { open: from <= 0 }, h("summary", { style: "cursor:pointer;padding:8px 0;font-weight:600" }, "Как устроено это задание"), rules(KWT_HOW)), ...secs, end, h("div", {}, btn("Все темы", () => go("gram"), "quiet")))); fin();
@@ -677,7 +790,11 @@ function route(at) {
   else if (a === "review") review(); else if (a === "gram") gram(p.slice(5)); else if (a === "mine") mine(); else if (a === "grammar") grammar(p.includes("-") ? b : null); else if (a === "texts") texts(); else if (a === "text") texts(b - 1); else if (a === "talk") talk(); else home();
 }
 addEventListener("hashchange", () => route());
-const hot = window.claude?.hot; hot?.snapshot?.(() => ({ d: state.d, chat: chat && { sc: chat.sc, log: chat.log }, say: $("#say")?.value }));
-const start = d => { route(typeof d?.d === "number" ? d.d : undefined); if (d?.chat?.log?.length > 1 && location.hash === "#talk") { converse(d.chat.sc, d.chat.log); if (d.say) $("#say").value = d.say; } };
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ d: state.d, pos: place(), v: S.v, chat: chat && { sc: chat.sc, log: chat.log }, say: $("#say")?.value }));
+const start = d => { let pos = d?.pos; if (!pos) try { pos = JSON.parse(localStorage.getItem(POS)); } catch (e) {} if (d?.v) S.v = newer(S.v, d.v);
+  if (pos && (Date.now() - pos.t > 432e5 || pos.hash !== location.hash && location.hash && !d?.pos)) pos = null; if (pos && !location.hash && pos.hash && d?.pos) history.replaceState(null, "", pos.hash);
+  const part = d?.d ?? pos?.d; route(typeof part === "number" && pos?.hash === location.hash ? part : typeof d?.d === "number" ? d.d : undefined); if (pos && pos.hash === location.hash && pos.y > 150) { back = pos; comeBack(); document.fonts?.ready.then(comeBack); setTimeout(comeBack, 400); setTimeout(() => { back = null; }, 4000); }
+  if (d?.chat?.log?.length > 1 && location.hash === "#talk") { converse(d.chat.sc, d.chat.log); if (d.say) $("#say").value = d.say; } };
+try { history.scrollRestoration = "manual"; } catch (e) {}
 hot?.ready ? hot.ready(start) : start(hot?.data);
 }
