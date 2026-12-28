@@ -1,6 +1,6 @@
 // Сначала сеть, чтобы новые уроки приходили сразу; без интернета открывается сохранённая копия.
 const CACHE = "my-c1";
-const FILES = ["./", "index.html", "app.js", "lessons.js", "content.js", "days1.js", "days2.js", "examples.js", "manifest.webmanifest", "icon-180.png"];
+const FILES = ["./", "index.html", "app.js", "lessons.js", "content.js", "days1.js", "days2.js", "more1.js", "more2.js", "examples.js", "manifest.webmanifest", "icon-180.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
