@@ -75,7 +75,7 @@ function writer({ ans, cue = "", full = [], done, own, line, limit }) {
     tried = true; const near = slip(v, all) || start && slip(start + " " + v, all);
     out.replaceChildren(h("p", { cls: "note" }, "Прочитано: ", ...readBack(start && !same(v.split(" ")[0], [start.split(" ")[0]]) ? start + " " + v : v, all)), h("p", { cls: "note mut" }, near ? "Почти: похоже на описку или неверно распознанную букву. Поправьте и проверьте ещё раз." : "Пока не совпало. Можно поправить и проверить снова.")); }, "go");
   const tiles = ans[0].split(" ").length > 1 && btn("Собрать из слов", () => { acts.remove(); ta.hidden = true; let t = ans[0]; if (start && t.toLowerCase().startsWith(start.toLowerCase())) t = t.slice(start.length).trim(); out.replaceChildren(assemble(t, fin)); }, "quiet");
-  const cnt = limit ? h("span", { cls: "small mut" }) : ""; if (limit) ta.addEventListener("input", () => { const n = clean(ta.value).replace(/n't\b/g, " not").replace(/'/g, " ").split(" ").filter(Boolean).length; cnt.textContent = n ? "Слов: " + n : ""; });
+  const cnt = limit ? h("span", { cls: "small mut" }) : ""; if (limit) ta.addEventListener("input", () => { const n = clean(ta.value).replace(/can't\b/g, "cannot").replace(/n't\b/g, " not").replace(/'/g, " ").split(" ").filter(Boolean).length; cnt.textContent = n ? `Слов: ${n}` : ""; });
   const acts = h("div", { cls: "row" }, check, ...wipe(ta), tiles, btn("Показать ответ", () => show(!tried), "quiet"), cnt);
   return { ta, el: h("div", { cls: "stack" }, line ? "" : ta, acts, out) };
 }
@@ -626,15 +626,47 @@ function more() {
   const out = h("div", { cls: "stack" });
   const give = async () => { const s = JSON.stringify(S), ta = h("textarea", { rows: 3, readOnly: true, value: s, "aria-label": "Код прогресса" }); out.replaceChildren(ta); try { await navigator.clipboard.writeText(s); out.prepend(h("p", { cls: "good" }, "Код скопирован. На другом устройстве нажмите «Вставить прогресс».")); } catch (e) { ta.select(); out.prepend(h("p", {}, "Скопируйте этот код целиком.")); } };
   const take = () => { const ta = h("textarea", { id: "imp", rows: 3, "aria-label": "Код прогресса" }), msg = h("p", { cls: "note" }); out.replaceChildren(h("p", {}, "Вставьте код с другого устройства. Ваш прогресс здесь не пропадёт, записи объединятся."), ta, h("div", {}, btn("Объединить", () => { try { const x = JSON.parse(ta.value), o = v => v && typeof v === "object" && !Array.isArray(v); if (!o(x) || !o(x.w) || !o(x.done)) throw 0; S = merge(S, { ...blank(), ...x }); save(); msg.className = "note good"; msg.textContent = "Готово, прогресс объединён."; } catch (e) { msg.className = "note err"; msg.textContent = "Код не подошёл. Скопируйте его целиком."; } }, "go")), msg); };
-  page(main(h("h1", { style: "font-size:34px" }, "Ещё"), h("div", { cls: "list" }, [["lessons", "Слова", "Все наборы, трекер и десять упражнений"], ["mine", "Мой список", myWords().length ? plural(myWords().length, "слово или выражение", "слова и выражения", "слов и выражений") + " из текстов и разборов" : "Слова, которые вы отметите в текстах"], ["review", "Повторение", plural(due().length, "выражение ждёт", "выражения ждут", "выражений ждут") + " сегодня"], ["grammar", "Грамматика", "10 тем по 6 перефразирований"], ["texts", "Тексты", "13 коротких текстов с выражениями"], ["test", "Найти пробелы", S.g._test ? `Последний результат: ${S.g._test.ok} из ${S.g._test.n}` : "30 вопросов по темам программы"]].map(([r, t, s]) => h("button", { type: "button", on: () => go(r) }, h("b", {}, t), h("small", {}, s)))),
+  page(main(h("h1", { style: "font-size:34px" }, "Ещё"), h("div", { cls: "list" }, [["lessons", "Слова", "Все наборы, трекер и десять упражнений"], ["mine", "Мой список", myWords().length ? plural(myWords().length, "слово или выражение", "слова и выражения", "слов и выражений") + " из текстов и разборов" : "Слова, которые вы отметите в текстах"], ["review", "Повторение", plural(due().length, "выражение ждёт", "выражения ждут", "выражений ждут") + " сегодня"], ["texts", "Тексты", "13 коротких текстов с выражениями"], ["test", "Найти пробелы", S.g._test ? `Последний результат: ${S.g._test.ok} из ${S.g._test.n}` : "30 вопросов по темам программы"]].map(([r, t, s]) => h("button", { type: "button", on: () => go(r) }, h("b", {}, t), h("small", {}, s)))),
     h("h2", { style: "margin-top:14px" }, "Телефон и планшет"), h("p", {}, SOLO ? "Здесь прогресс живёт отдельно на каждом устройстве. Чтобы продолжить на другом, перенесите его кодом." : "Прогресс сохраняется в вашем аккаунте. Код пригодится, если занимаетесь ещё и по ссылке на GitHub."), h("div", { cls: "row" }, btn("Скопировать прогресс", give), btn("Вставить прогресс", take)), out, h("p", { cls: "small mut", id: "cloud" }))); mark();
 }
 
+/* ---------- большая грамматика и Key Word Transformations: правило, под ним упражнения, и так до конца ---------- */
+const spread = s => { const m = s.match(/\[([^\[\]]*)\]/); return m ? m[1].split("|").flatMap(x => spread(s.slice(0, m.index) + x + s.slice(m.index + m[0].length))) : [s.replace(/\s+/g, " ").trim()]; };
+const rules = r => h("div", { cls: "rules" }, r.map(x => typeof x === "string" ? h("p", {}, x) : x[0] === "sch" ? h("p", { cls: "box" }, h("b", {}, x[1])) : x[0] === "en" ? h("div", {}, h("p", { cls: "ex" }, x[1]), h("p", { cls: "exru" }, x[2])) : h("div", { cls: "nope" }, h("p", {}, h("s", {}, x[1])), h("p", { cls: "ex" }, x[2]), h("p", { cls: "exru" }, x[3]))));
+const TASK = { o: "Соберите предложение", r: "Скажите иначе, начиная с данных слов", g: "Впишите слово", f: "Исправьте ошибку", t: "Переведите" };
+function bigItem(x, name, done) {
+  const why = h("p", { cls: "note mut" }), k = x[0], lab = TASK[k] ? h("p", { cls: "small mut" }, TASK[k]) : "";
+  if (k === "c") return mcq(x.slice(1), done);
+  if (k === "o") return h("div", { cls: "q" }, lab, h("p", {}, x[2]), assemble(x[1], done));
+  if (k === "r") return rewrite([x[1], x[2], spread(x[3]), x[4]], name, done);
+  if (k === "t") return rewrite([x[1], x[3] || "", spread(x[2])], name, done);
+  if (k === "f") { const w = writer({ ans: spread(x[2]), done: v => { why.textContent = x[3]; done(v); } }), copy = btn("Взять предложение в поле", () => { if (!w.ta.readOnly) { w.ta.value = x[1].replace(/ \(=.*$/, ""); copy.remove(); } }, "quiet"); return h("div", { cls: "q" }, lab, h("p", {}, x[1]), h("div", {}, copy), w.el, why); }
+  const kw = k === "k", s = kw ? x[3] : x[1], ans = spread(kw ? x[4] : x[2]), [a, b] = s.split("___");
+  const w = writer({ ans, full: ans.map(t => (a + t + b).trim()), line: true, limit: kw, done: v => { why.textContent = kw ? x[5] : x[3]; done(v); }, own: kw ? (v, ai) => checkSentence(a + v + b, "", `Cambridge key word transformation. First sentence: "${x[1]}". Key word, must be used unchanged: ${x[2]}. Second sentence: "${s}". Model answer: "${ans[0]}". Is the learner's completed sentence also acceptable?`, ai) : null });
+  return h("div", { cls: "q" }, kw ? [h("p", {}, x[1]), h("p", { cls: "key" }, x[2])] : lab, h("p", { cls: "fillin" }, a, w.ta, b), w.el, why);
+}
+function bigTopic(T, kw) {
+  const key = (kw ? "kwt-" : "big-") + T.id, d = () => S.g[key]?.d || {}, all = T.parts.flatMap((p, i) => p.ex.map((x, j) => [i + "." + j, kw ? ["k", ...x] : x])), cnt = h("p", { cls: "mut" }), marks = {}, els = {}, end = h("div", { cls: "stack" });
+  const count = () => { const v = all.filter(([k]) => k in d()), bad = v.filter(([k]) => !d()[k]); cnt.textContent = `Сделано ${v.length} из ${all.length}` + (v.length ? `, верно ${v.length - bad.length}` : "") + "."; return bad; };
+  const one = ([k, x], n) => { const m = marks[k] = h("small", { cls: "mut" }, k in d() ? d()[k] ? " сделано" : " была ошибка" : ""); const el = bigItem(x, T.name, v => { S.g[key] = { t: Date.now(), d: { ...d(), [k]: v ? 1 : 0 } }; save(); m.textContent = ""; count(); fin(); }); el.prepend(h("p", { cls: "num" }, `${n}`, m)); els[k] = el; return el; };
+  const fin = () => { const bad = count(); if (all.some(([k]) => !(k in d()))) return; if (!bad.length) return end.replaceChildren(h("p", { cls: "box" }, "Тема пройдена целиком, ошибок не осталось.")); end.replaceChildren(h("h2", {}, "Ошибки"), h("p", {}, `Осталось разобрать: ${bad.length}.`), h("div", {}, btn("Повторить ошибки", () => end.replaceChildren(h("h2", {}, "Ошибки ещё раз"), ...bad.map(b => one(b, all.findIndex(a => a[0] === b[0]) + 1))), "go"))); };
+  let n = 0; const secs = T.parts.map((p, i) => h("section", { cls: "drill" }, h("p", { cls: "lvl" }, p.lvl || T.lvl), h("h2", {}, `${i + 1}. ${p.t}`), rules(p.rule), h("h3", {}, "Упражнения"), h("div", {}, p.ex.map((_, j) => { n++; return one(all[n - 1], n); }))));
+  const from = all.findIndex(([k]) => !(k in d())); count(); const top = from > 0 ? h("div", {}, btn(`Продолжить с упражнения ${from + 1}`, () => els[all[from][0]].scrollIntoView(), "tea")) : "";
+  page(main(h("div", {}, h("p", { cls: "mut" }, T.ru), h("h1", { style: "font-size:32px" }, T.name)), cnt, top, kw && h("details", { open: from <= 0 }, h("summary", { style: "cursor:pointer;padding:8px 0;font-weight:600" }, "Как устроено это задание"), rules(KWT_HOW)), ...secs, end, h("div", {}, btn("Все темы", () => go("gram"), "quiet")))); fin();
+}
+function gram(id) {
+  const T = GT.find(t => "big-" + t.id === id), K = KWT.find(t => "kwt-" + t.id === id); if (T) return bigTopic(T); if (K) return bigTopic(K, true);
+  const row = (t, pre) => { const all = t.parts.reduce((a, p) => a + p.ex.length, 0), n = Object.keys(S.g[pre + t.id]?.d || {}).length; return h("button", { type: "button", on: () => go("gram-" + pre + t.id) }, h("b", {}, t.name), h("small", {}, `${t.ru}. ${plural(t.parts.length, "правило", "правила", "правил")}, ${plural(all, "упражнение", "упражнения", "упражнений")}`), h("span", { cls: "r" }, n ? `${n} из ${all}` : "новая")); };
+  page(main(h("h1", { style: "font-size:34px" }, "Грамматика"), h("h2", {}, "Темы от B2 до C2"), h("p", { cls: "mut" }, "Все правила темы по-русски, под каждым сразу упражнения. Место запоминается."), h("div", { cls: "list" }, GT.map(t => row(t, "big-"))),
+    h("h2", { style: "margin-top:14px" }, "Key Word Transformations"), h("p", { cls: "mut" }, "С самого начала: как устроено задание, потом по одной теме. Начинаем с B2."), h("div", { cls: "list" }, KWT.map(t => row(t, "kwt-"))),
+    h("h2", { style: "margin-top:14px" }, "Коротко"), h("div", { cls: "list" }, h("button", { type: "button", on: () => go("grammar") }, h("b", {}, "10 тем по 6 перефразирований"), h("small", {}, "Когда есть пять минут")))));
+}
+
 /* ---------- маршруты ---------- */
-const TABS = [["home", "Сегодня"], ["plan", "Программа"], ["talk", "Разговор"], ["more", "Ещё"]];
+const TABS = [["home", "Сегодня"], ["plan", "Программа"], ["gram", "Грамматика"], ["talk", "Разговор"], ["more", "Ещё"]];
 let state = {};
 function route(at) {
-  const p = location.hash.slice(1), [a, b] = [p.split("-")[0], p.slice(p.indexOf("-") + 1)], tab = { day: "home", "": "home", lesson: "more", lessons: "more", review: "more", mine: "more", grammar: "more", texts: "more", text: "more", test: "more" }[a] || a;
+  const p = location.hash.slice(1), [a, b] = [p.split("-")[0], p.slice(p.indexOf("-") + 1)], tab = { day: "home", "": "home", lesson: "more", lessons: "more", review: "more", mine: "more", grammar: "gram", texts: "more", text: "more", test: "more" }[a] || a;
   $("#nav").replaceChildren(...TABS.map(([k, t]) => h("a", { href: "#" + k, "aria-current": k === tab ? "page" : null, on: e => { if (location.hash === "#" + k) { e.preventDefault(); route(); } } }, t)));
   $("#nav [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" });
   state = {}; chat = null; const j = jump; jump = null;
@@ -642,7 +674,7 @@ function route(at) {
   else if (a === "plan") program(); else if (a === "test") test(); else if (a === "more") more();
   else if (a === "lesson") lesson(b - 1, typeof at === "number" ? at : undefined);
   else if (a === "lessons") page(main(h("h1", { style: "font-size:34px" }, "Слова"), h("p", { cls: "mut" }, "Все наборы программы и три отдельных. У каждого слова трекер и десять упражнений."), lessonList()));
-  else if (a === "review") review(); else if (a === "mine") mine(); else if (a === "grammar") grammar(p.includes("-") ? b : null); else if (a === "texts") texts(); else if (a === "text") texts(b - 1); else if (a === "talk") talk(); else home();
+  else if (a === "review") review(); else if (a === "gram") gram(p.slice(5)); else if (a === "mine") mine(); else if (a === "grammar") grammar(p.includes("-") ? b : null); else if (a === "texts") texts(); else if (a === "text") texts(b - 1); else if (a === "talk") talk(); else home();
 }
 addEventListener("hashchange", () => route());
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ d: state.d, chat: chat && { sc: chat.sc, log: chat.log }, say: $("#say")?.value }));
