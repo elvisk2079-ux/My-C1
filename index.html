@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>MY C1</title>
+<meta name="claude:search" content="A personal English course from B2+ to C1 with a Russian interface: one half-hour lesson a day with new vocabulary, a grammar rule explained, a short text, an exam-style C1 task and a speaking question. Also a gap test, spaced review and spoken conversation with Claude. Blue and white, with a glass of tea that fills up as you practise. Also: C1 daily English lessons, vocabulary trainer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<meta name="theme-color" content="#2c5a8c"><meta name="apple-mobile-web-app-title" content="MY C1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alice&family=Commissioner:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a2a);--ink:light-dark(#14263a,#eaf1f8);--mut:light-dark(#53657a,#a3b5c8);
+--line:light-dark(#c9d7e6,#2b435d);--blue:#2c5a8c;--band:light-dark(#2c5a8c,#17395e);--soft:light-dark(#e6eff9,#172d46);--link:light-dark(#2c5a8c,#9cc6f2);
+--tea:light-dark(#b04c14,#f0925a);--ok:light-dark(#1f7044,#83d3a3);--oks:light-dark(#dff3e6,#173c29);--bad:light-dark(#ac2f28,#ff9d94);--bads:light-dark(#fbe5e2,#48211f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Commissioner,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.en{font-family:Alice,Georgia,serif;font-weight:400;line-height:1.12;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,7vw,50px)}h2{font-size:28px}h3{font-size:22px}p{margin:0}
+.in{max-width:860px;margin:0 auto;padding-inline:18px}
+button,textarea,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:8px 16px;font-weight:600}
+button:hover{border-color:var(--link)}:focus-visible{outline:3px solid var(--tea);outline-offset:2px}
+.go{background:var(--blue);border-color:var(--blue);color:#fff}.tea{background:#b04c14;border-color:#b04c14;color:#fff}
+.quiet{border-color:transparent;color:var(--link);padding-inline:8px;background:none}
+button:disabled{cursor:default}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .in{display:flex;overflow-x:auto;scrollbar-width:none}
+nav a{flex:1 0 auto;text-align:center;padding:12px 9px 10px;color:var(--mut);text-decoration:none;font-weight:600;font-size:15px;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--tea)}
+.band{background:var(--band);color:#fff}.band .in{padding-block:26px 24px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;align-items:end}
+.hero p{margin-block:12px 18px;max-width:44ch;font-size:17px}.hero svg{width:100%;display:block}
+main{padding-block:28px 90px}.stack{display:grid;gap:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sp{justify-content:space-between}
+.mut{color:var(--mut)}.small{font-size:14px}
+.list{border-top:1px solid var(--line)}.list>button,.list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:13px 2px;font-weight:400;background:none}
+.list b{font:400 21px/1.2 Alice,Georgia,serif}.list>button:hover b{color:var(--link)}.list small{grid-column:1;font-size:14px;color:var(--mut)}.list .r{grid-row:1/3;grid-column:2;color:var(--mut);font-size:14px}
+.words{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 26px}.words>div{padding:9px 0;border-bottom:1px solid var(--line)}.words .en{font-size:19px}.words small{display:block;color:var(--mut);font-size:14px}
+.dots{display:flex;gap:4px;margin-top:6px}.dots i{width:18px;height:5px;border-radius:3px;background:var(--line)}.dots i.on{background:var(--tea)}
+.steps{display:flex;gap:6px;overflow-x:auto;padding-block:4px;scrollbar-width:thin}.steps button{flex:none;font-size:14px;padding:6px 12px;font-weight:500}.steps .done{background:var(--oks);border-color:transparent;color:var(--ok)}.steps [aria-current]{background:var(--blue);border-color:var(--blue);color:#fff}
+.card{background:var(--band);color:#fff;border-radius:16px;min-height:220px;padding:22px 18px;display:grid;place-content:center;justify-items:center;text-align:center;gap:12px;width:100%;border:0;font-weight:400}
+.card .en{font-size:clamp(28px,7vw,40px)}.card .ru{font-size:22px}.card p{max-width:46ch}
+.q{padding:16px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}.q>p{font-size:17px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}.opts button{font-weight:500;text-align:start}
+.ok,.opts .ok{background:var(--oks);border-color:var(--ok);color:var(--ok)}.bad,.opts .bad{background:var(--bads);border-color:var(--bad);color:var(--bad)}
+.note{font-size:15px}.note b{font-weight:600}.good{color:var(--ok)}.err{color:var(--bad)}
+input.gap{border:0;border-bottom:2px solid var(--link);background:var(--soft);border-radius:4px 4px 0 0;padding:4px 8px;width:9.5em;font-size:17px}
+textarea,.txt{width:100%;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:10px 12px;font-size:17px;line-height:1.45;resize:vertical}
+.tiles{display:flex;flex-wrap:wrap;gap:6px;min-height:44px}.tiles button{padding:6px 12px;font-weight:500}.line{border-bottom:2px solid var(--link);padding-bottom:6px;min-height:52px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid2>div{display:grid;gap:8px;align-content:start}.grid2 button{font-weight:500;font-size:15px;line-height:1.25;height:80px;padding:6px 8px;overflow:hidden}.sel{background:var(--soft);border-color:var(--link)}
+.read p{font:400 19px/1.65 Alice,Georgia,serif;max-width:64ch;margin-bottom:1em}mark{background:var(--soft);color:inherit;border-bottom:2px solid var(--tea);cursor:pointer;padding:0 2px}
+.gloss{position:sticky;bottom:10px;background:var(--band);color:#fff;border-radius:12px;padding:14px 16px;display:grid;gap:8px}.gloss button{background:#fff;color:#14263a;border:0}
+.chat{display:grid;gap:14px}.chat p{max-width:60ch;white-space:pre-wrap}.chat .c{font:400 19px/1.5 Alice,Georgia,serif}.chat .m{justify-self:end;background:var(--soft);border-radius:14px 14px 3px 14px;padding:10px 14px}
+.fix{border-bottom:1px solid var(--line);padding:12px 0;display:grid;gap:4px}.fix s{color:var(--mut)}.fix b{font:400 20px/1.3 Alice,Georgia,serif}
+.mic{min-width:130px}.mic.on{background:var(--bad);border-color:var(--bad);color:var(--bg)}
+.box{background:var(--soft);border-radius:14px;padding:18px}
+.rules{display:grid;gap:18px}.rules section{display:grid;gap:4px}.rules .ex{font:400 19px/1.45 Alice,Georgia,serif;padding-inline-start:14px;color:var(--link)}
+.cloze{font-size:18px;line-height:2.15}.slot,.cloze span{white-space:nowrap}.cloze input.gap{width:7.5em}input.wide{width:min(100%,17em)}input.gap.ok,input.gap.bad{border-bottom-color:currentColor}
+a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;padding:8px 16px;font-weight:600;text-decoration:none}.list .now b::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--tea);margin-inline-start:9px;vertical-align:middle}
+@media(min-width:700px){body{font-size:18px}.in{max-width:900px;padding-inline:28px}nav a{font-size:17px}.q>p,.opts button,.tiles button{font-size:19px}.steps button{font-size:16px}.note,.small,.list small,.list .r,.words small{font-size:16px}.card{min-height:280px}.grid2 button{font-size:18px}.read p{font-size:22px}.cloze{font-size:20px}input.gap{font-size:19px}.rules .ex{font-size:21px}}
+@media(max-width:560px){.hero{grid-template-columns:minmax(0,1fr) 112px;gap:8px}.hero .row{grid-column:1/-1}h2{font-size:25px}.in{padding-inline:16px}nav a{font-size:14px;padding-inline:4px}nav .in{padding-inline:10px}main{padding-top:18px}.steps button{padding:4px 11px}}
+</style></head><body>
+<nav aria-label="Разделы"><div class="in" id="nav"></div></nav>
+<div id="app"><div class="band"><div class="in"><h1>MY C1</h1><p>Открываю урок…</p></div></div></div>
+<script src="lessons.js"></script><script src="content.js"></script><script src="days1.js"></script><script src="days2.js"></script><script src="app.js"></script>
+<script>if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
+</body></html>
