@@ -20,7 +20,7 @@ const blockWord = (id, [en, pos, ru, def, ex, pk, tr, fam = "-"]) => { const bar
   if (fam !== "-") FAMILY[id] = { s: [], f: [{ pos, en, ru }, ...fam.split(/; (?=(?:v|n|adj|adv) [a-z])/).map(x => { const [, p, e, t] = x.match(/^(\w+) (.+?) = (.+)$/); return { pos: p, en: e, ru: t }; })] };
   return { id, en, pos, ru, def, ex: bare(ex), gapped: ex, form: marked(ex).join(" "), pick, tr: [q, dot(bare(m)), form.toLowerCase() + "|" + en], own: "Одно предложение про себя, свою работу или учеников с этим словом." }; };
 const UNITS = BLOCKS.map(b => ({ ...b, sc: b.id, words: b.rows.map(x => blockWord("k-" + x[0].replace(/ /g, "-"), x)) }));
-const GROUPS = [["Слова по темам", "200 слов B2+ и C1.", UNITS.filter(u => u.id[0] === "k")], ["Фразовые глаголы", "По темам: в каждой теме разные глаголы и история, где они встречаются все вместе.", UNITS.filter(u => u.id[0] === "p")], ["Из книги One Plus One", "Ваши слова из романа Джоджо Мойес.", UNITS.filter(u => u.id[0] === "b")], ["Из статей", "Слова из раздела Reading. Каждый блок стоит и под своей статьёй.", UNITS.filter(u => u.id[0] === "r")]];
+const GROUPS = [["Слова по темам", "200 слов B2+ и C1.", UNITS.filter(u => u.id[0] === "k")], ["Фразовые глаголы", "По темам: в каждой теме разные глаголы и история, где они встречаются все вместе.", UNITS.filter(u => u.id[0] === "p")], ["Из книги One Plus One", "Ваши слова из романа Джоджо Мойес.", UNITS.filter(u => u.id[0] === "b")], ["Из статей", "Слова из раздела Reading. Каждый блок стоит и под своей статьёй.", UNITS.filter(u => u.id[0] === "r")], ["Предлоги", "", UNITS.filter(u => u.id[0] === "z")], ["Confusing words", "", UNITS.filter(u => u.id[0] === "c")]];
 const UWORDS = UNITS.flatMap(u => u.words);
 /* ударение: показываем знаком над гласной */
 const stressed = (t, pos) => t.split(/([ -])/).map(w => { const i = w === "convict" && pos === "n" ? 1 : STRESS[w.toLowerCase()]; return i == null ? w : (w.slice(0, i + 1) + "\u0301" + w.slice(i + 1)).normalize("NFC"); }).join("");
@@ -110,7 +110,7 @@ async function push() {
 const mark = () => { const e = $("#cloud"); if (e) e.textContent = cloud === "ok" ? "Прогресс сохраняется в вашем аккаунте и виден на всех устройствах." : cloud === "wait" ? "Подключаю сохранение…" : SOLO ? "Прогресс сохраняется в этом браузере. Перенести его на другое устройство можно в разделе «Ещё»." : "Прогресс пока сохраняется только в этом браузере."; };
 /* Время в приложении. S.tm[день][начало захода] = секунды. Идёт, пока страница на экране и ею пользуются: после 3 минут без касаний (или звука) счёт останавливается.
    Заход продолжается, если пауза меньше 10 минут, в том числе после обновления страницы. S.days это старый счёт в минутах, до 30 декабря. */
-const TIMER = "my-c1-visit", TICK = 15; let alive = Date.now(), ticks = 0;
+const TIMER = "my-c1-visit", TICK = 15; let alive = Date.now(), ticks = 0; const awake = () => { alive = Date.now(); };
 for (const ev of ["pointerdown", "keydown", "wheel", "touchmove", "input", "scroll"]) addEventListener(ev, () => { alive = Date.now(); }, { capture: true, passive: true });
 setInterval(() => {
   const now = Date.now(); if (document.hidden || now - alive > 18e4) return;
@@ -159,7 +159,7 @@ const capsReady = Promise.all([cap("sample").then(x => sample = x), cap("tts").t
       ready = true; cloud = "ok"; mark();
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
       if (first && was !== JSON.stringify(blank()) && was !== JSON.stringify(s.data?.())) { dirty = true; push(); }
-      if (first && (["", "home", "review", "time", ...Object.keys(SECNAME)].includes(location.hash.slice(1)) || !touched && /^#(day|part|lesson|formation|gram|words|read|text)(-|$)/.test(location.hash))) { const b = back || place(); route(state.d); back = b; comeBack(); }
+      if (first && (["", "home", "review", "time", ...Object.keys(SECNAME)].includes(location.hash.slice(1)) || !touched && /^#(day|part|lesson|formation|gram|words|read|text|listen|speak)(-|$)/.test(location.hash))) { const b = back || place(); route(state.d); back = b; comeBack(); }
     }, () => { ready = false; cloud = "local"; mark(); });
   } catch (e) { cloud = "local"; mark(); }
 })();
@@ -344,7 +344,7 @@ const app = $("#app");
 const go = to => { if (location.hash === "#" + to) route(); else location.hash = to; };
 const page = (...k) => { quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } app.replaceChildren(...k); const sec = secOf(location.hash.slice(1)), m = $("main"); if (sec && sec[1] && m) m.prepend(h("div", {}, btn("‹ " + SECNAME[sec[0]], () => go(sec[0]), "quiet crumb"))); scrollTo(0, 0); };
 /* какому разделу принадлежит страница: [раздел, внутренняя ли] */
-function secOf(p) { const [a, b, c] = p.split("-"); if (SECNAME[a] && b == null) return [a, false]; const u = a === "words" ? b[0] === "p" ? "phrasal" : "words" : a === "lesson" || a === "lessons" ? "words" : a === "gram" ? b === "kwt" ? "uoe" : "gram" : a === "grammar" ? "gram" : a === "text" || a === "texts" || a === "read" ? "reading" : a === "formation" ? a : a === "test" ? "gram" : a === "part" ? { gram: "gram", task: "uoe", text: "reading", shadow: "speaking", talk: "speaking", words: "words" }[c] : null; return u ? [u, true] : null; }
+function secOf(p) { const [a, b, c] = p.split("-"); if (SECNAME[a] && b == null) return [a, false]; const u = a === "words" ? ({ p: "phrasal", z: "prep", c: "confuse" })[b[0]] || "words" : a === "listen" ? "listening" : a === "speak" ? "speaking" : a === "lesson" || a === "lessons" ? "words" : a === "gram" ? b === "kwt" ? "uoe" : "gram" : a === "grammar" ? "gram" : a === "text" || a === "texts" || a === "read" ? "reading" : a === "formation" ? a : a === "test" ? "gram" : a === "part" ? { gram: "gram", task: "uoe", text: "reading", shadow: "speaking", talk: "speaking", words: "words" }[c] : null; return u ? [u, true] : null; }
 const main = (...k) => h("main", { cls: "in stack" }, ...k);
 const glass = min => { const f = Math.min(1, min / 30), y = 168 - f * 104; return `<svg viewBox="0 0 210 210" role="img" aria-label="Сегодня ${min} из 30 минут"><defs><clipPath id="g"><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z"/></clipPath></defs><ellipse cx="98" cy="188" rx="92" ry="13" fill="#0b2745" opacity=".35"/><path d="M8 178h180q-6 17-32 17H40q-26 0-32-17z" fill="#fff"/><path d="M20 183h156" stroke="#c4d6ea" stroke-width="3"/><path d="M148 78h18q28 0 24 32t-38 32" fill="none" stroke="#fff" stroke-width="10" opacity=".9"/><g clip-path="url(#g)"><rect x="30" y="50" width="130" height="130" fill="#fff" opacity=".18"/><rect x="30" y="${y}" width="130" height="130" fill="#c9601c"/><rect x="30" y="${y}" width="130" height="7" fill="#f0a05c"/><path d="M112 50h26l-10 130h-22z" fill="#0b2745" opacity=".12"/><path d="M58 50h11l8 130H67z" fill="#fff" opacity=".35"/></g><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z" fill="none" stroke="#fff" stroke-width="5"/>${f > .3 ? '<path d="M78 44q-9-10 0-20t0-18M108 44q-9-10 0-20t0-18" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>' : ""}</svg>`; };
 const learned = l => l.words.filter(w => got(w.id) === FULL).length;
@@ -362,10 +362,13 @@ const COUNT = {                                   // [сделано, всего
   formation: () => { const f = famSets(); return [f.filter(l => S.done[l.id + ".fam"]).length, f.length]; },
   gram: () => [GT.filter(t => bigDone(t, "big-")).length + dayParts("gram").filter(([d]) => partDone(d, "gram")).length, GT.length + DAYS.length],
   uoe: () => [KWT.filter(t => bigDone(t, "kwt-")).length + DAYS.filter(d => partDone(d, "task")).length, KWT.length + DAYS.length],
+  prep: () => [GROUPS[4][2].filter(unitDone).length, GROUPS[4][2].length],
+  confuse: () => [GROUPS[5][2].filter(unitDone).length, GROUPS[5][2].length],
+  listening: () => [LISTEN.filter(l => S.r["l-" + l.id]).length, LISTEN.length],
   reading: () => [DAYS.filter(d => partDone(d, "text")).length + WEEKS.filter((_, i) => S.r[i]).length + ARTICLES.filter(artOk).length, DAYS.length + WEEKS.length + ARTICLES.length],
-  speaking: () => [DAYS.filter(d => partDone(d, "talk")).length + DAYS.filter(d => partDone(d, "shadow")).length, DAYS.length * 2] };
+  speaking: () => [DAYS.filter(d => partDone(d, "talk")).length + DAYS.filter(d => partDone(d, "shadow")).length + BIG.filter(b => askedAll("b-" + b.id, b.qs)).length + Object.keys(UQ).filter(k => askedAll(k, UQ[k])).length, DAYS.length * 2 + BIG.length + Object.keys(UQ).length] };
 const LAST = "my-c1-last"; let last = null; try { last = JSON.parse(localStorage.getItem(LAST)); } catch (e) {}
-const LEAF = /^#(words-(?!learn)|lesson-|formation-|part-|gram-|grammar-|text-|read-|listen-|prep-|confuse-)/;
+const LEAF = /^#(words-(?!learn)|lesson-|formation-|part-|gram-|grammar-|text-|read-|listen-|speak-)/;
 function home() {
   const min = minOn(day()), n = due().length, pic = h("div", {}); pic.innerHTML = glass(Math.round(min));
   page(h("div", { cls: "band" }, h("div", { cls: "in hero" }, h("div", {}, h("h1", {}, "MY C1"), h("p", {}, "Сегодня в приложении: ", h("b", { "data-today": "1" }, span(min)), ". Выбирайте любой раздел и любую тему.")), pic,
@@ -413,8 +416,13 @@ function reading() {
   page(main(h("h1", { style: "font-size:34px" }, "Reading"), h("p", { cls: "mut" }, "Нажмите на незнакомое слово: появится перевод, и оно попадёт в ваш список. Под текстом на эти слова можно сделать упражнения. Каждый текст есть в PDF."), h("h2", {}, "Статьи"), h("div", { cls: "list" }, ARTICLES.map(a => h("button", { type: "button", cls: artOk(a) ? "udone" : "", on: () => go("read-" + a.id) }, h("b", {}, a.title), h("small", {}, a.ru), h("span", { cls: "r" }, artOk(a) ? "✓ прочитана" : "")))), h("h2", { style: "margin-top:14px" }, "Короткие тексты по темам слов"), partList("text"), h("h2", { style: "margin-top:14px" }, "Ещё тексты"), textList()));
 }
 const textList = () => h("div", { cls: "list" }, WEEKS.map((w, j) => h("button", { type: "button", cls: S.r[j] ? "udone" : "", on: () => go("text-" + (j + 1)) }, h("b", {}, w.title), h("small", {}, w.ru), h("span", { cls: "r" }, S.r[j] ? "✓ прочитан" : ""))));
-const SOON = { prep: ["Prepositions", "Предлоги после глаголов, прилагательных и существительных: темы, упражнения и перевод вслух."], confuse: ["Confusing words", "Пары слов, которые путают: affect и effect, rise и raise, economic и economical."], listening: ["Listening", "Задания в формате C1 Advanced: короткие записи, лекция, интервью и пять говорящих."] };
-const soon = k => page(main(h("h1", { style: "font-size:34px" }, SOON[k][0]), h("p", {}, SOON[k][1]), h("p", { cls: "box" }, "Этот раздел я сейчас готовлю, первые темы появятся здесь.")));
+/* предлоги и слова, которые путают: те же блоки по 10, перед упражнениями объяснение разницы */
+function pairPage(k) {
+  const g = GROUPS[k === "prep" ? 4 : 5][2];
+  page(main(h("h1", { style: "font-size:34px" }, SECNAME[k]), h("p", { cls: "mut" }, k === "prep" ? "Предлог учится вместе со своим словом. В каждой теме 10 сочетаний, короткая разминка и 30 предложений вслух." : "В каждой теме пять пар: сначала разница в двух строках, потом упражнения и 30 предложений вслух."),
+    h("div", { cls: "list" }, g.map((x, i) => h("button", { type: "button", cls: unitDone(x) ? "udone" : "", on: () => go("words-" + x.id) }, h("b", {}, `${i + 1}. ${x.title}`), h("small", {}, x.ru + ": " + x.words.map(w => w.en).join(", ")), h("span", { cls: "r" }, unitDone(x) ? "✓ пройден" : ""))))));
+}
+const unitNotes = u => u.notes ? h("section", { cls: "box stack" }, h("h2", {}, u.id[0] === "c" ? "В чём разница" : "На что смотреть"), u.notes.map(n => h("p", {}, n))) : "";
 const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).sort(([a], [b]) => (a.day ?? 99) - (b.day ?? 99)).map(([l, i]) => h("button", { type: "button", cls: lessonDone(l) ? "udone" : "", on: () => go("lesson-" + (i + 1)) }, h("b", {}, l.title + (l.day == null ? "" : l.single ? ": слова" : ": фразы")), h("small", {}, `${l.ru}: ${l.words.slice(0, 4).map(w => w.en).join(", ")}…`), h("span", { cls: "r" }, lessonDone(l) ? "✓ пройдено" : learned(l) ? `выучено ${learned(l)} из ${l.words.length}` : ""))));
 
 /* одна длинная страница: карточки, трекер со всеми словами, ниже упражнения подряд */
@@ -458,12 +466,13 @@ function famDrills(l, onHit, only, num) {
 /* ---------- «Переведи вслух»: русская мысль, целое предложение по-английски голосом ---------- */
 // Предложения: первое из самого слова (w.tr), остальные из say1–say3.js. Ответы лежат только на этом устройстве, в S.v идёт одно «верно / не очень».
 const pairsOf = w => [[w.tr[0], w.tr[1]], ...(SAY[w.id] || [])], sayKey = (w, n) => w.id + (n ? "~" + n : "");
+const PAIRED = new Set(GROUPS[5][2].flatMap(u => u.words.map(w => w.id)));   // historic не должен засчитываться как historical
 const unmark = t => t.replace(/\[\[(.*?)(?:\|.*?)?\]\]/g, "$1");
 /* слово на месте: в любой из форм, которые встречаются в предложениях, или по основе */
 function wordIn(w) {
   const gap = "( [a-z' ]*)? ", res = [], add = x => { try { res.push(new RegExp("(^|[^a-z'])(" + x + ")($|[^a-z'])", "i")); } catch (e) {} }; if (w.tr[2]) add(w.tr[2]);
   for (const [, en] of SAY[w.id] || []) { const m = [...en.matchAll(/\[\[(.*?)\]\]/g)].map(x => "(" + x[1].toLowerCase().replace(/’/g, "'") + ")"); if (m.length) add(m.join(gap)); }
-  const t = w.en.toLowerCase().replace(/^(to|an?|the) /, "").replace(/’/g, "'").replace(/-/g, " "); if (/^[kx]-/.test(w.id) || !t.includes(" ")) add(t.split(" ").map((x, i, a) => !i ? x.replace(/[ey]$/, "") + "[a-z]*" : x).join(gap));
+  const t = w.en.toLowerCase().replace(/^(to|an?|the) /, "").replace(/’/g, "'").replace(/-/g, " "); if (PAIRED.has(w.id)) add(/[^aeiou]y$/.test(t) ? t.slice(0, -1) + "(y|ies|ied|ying)" : /e$/.test(t) ? t.slice(0, -1) + "(e|es|ed|ing)" : t + "(s|ed|ing)?"); else if (/^[kx]-/.test(w.id) || !t.includes(" ")) add(t.split(" ").map((x, i, a) => !i ? x.replace(/[ey]$/, "") + "[a-z]*" : x).join(gap));
   return v => { const c = clean(v); return res.some(x => x.test(c)); };
 }
 const SAID = "my-c1-said"; let said = {}; try { said = JSON.parse(localStorage.getItem(SAID) || "{}"); } catch (e) {}
@@ -591,8 +600,8 @@ function unitBody(u, { mates = [u], next, table = "Все слова блока"
 }
 function unitPage(u) {
   const i = UNITS.indexOf(u), mates = GROUPS.find(g => g[2].includes(u))[2], next = mates[mates.indexOf(u) + 1], b = unitBody(u, { mates, next }), art = ARTICLES.find(a => a.id === u.id);
-  page(main(h("div", {}, h("p", { cls: "mut" }, u.ru), h("h1", { style: "font-size:30px" }, u.title)), ...b.els,
-    h("div", { cls: "row" }, next ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("speaking"); }, "tea"), art ? btn("Статья", () => go("read-" + art.id)) : "", btn("Все блоки", () => go(u.story ? "phrasal" : "words"), "quiet"))));
+  page(main(h("div", {}, h("p", { cls: "mut" }, u.ru), h("h1", { style: "font-size:30px" }, u.title)), unitNotes(u), ...b.els,
+    h("div", { cls: "row" }, next ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", UQ[u.id] ? btn("Поговорить на эту тему", () => go("speak-" + u.id), "tea") : SOLO ? "" : btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("speaking"); }, "tea"), art ? btn("Статья", () => go("read-" + art.id)) : "", btn("Все темы", () => go(secOf("words-" + u.id)[0]), "quiet"))));
   b.start();
 }
 function learnPage() {
@@ -776,10 +785,77 @@ function readText(host, w, add, end) {
   let was = "read"; try { was = localStorage.getItem("my-c1-tool") || "read"; } catch (e) {} setTool(TIP[was] ? was : "read");
   let n = 0, ok = 0;
   repaint = paint;
-  host.replaceChildren(h("h1", { style: "font-size:34px" }, w.title), h("div", { cls: "row" }, btn("Слушать текст", async () => { hush(); if (!tts) return sayLocal(txt.join(" ")); try { await tts.speak(txt.map(text => ({ text, language: "en" }))); } catch (e) {} }), btn("Стоп", hush, "quiet"), btn("Мои слова", () => $("#own")?.scrollIntoView(), "quiet"), pdfLink(w.pdf || "text-" + w.key)), bar, tip, art, gl,
-    h("h2", {}, "Поняли между строк?"), h("div", {}, w.mc.map(([q, o, r]) => h("div", { cls: "q" }, h("p", {}, q), choice(o, o[r], v => { if (v) ok++; if (++n === w.mc.length) end(ok); })))), ownBox(w.key, Object.keys(core)));
+  host.replaceChildren(w.bare ? "" : h("h1", { style: "font-size:34px" }, w.title), w.bare ? "" : player(txt.map(t => [0, "", t]), "Слушать текст"), h("div", { cls: "row" }, btn("Мои слова", () => $("#own")?.scrollIntoView(), "quiet"), w.bare ? "" : pdfLink("text-" + w.key)), bar, tip, art, gl,
+    w.mc.length ? h("h2", {}, "Поняли между строк?") : "", h("div", {}, w.mc.map(([q, o, r]) => h("div", { cls: "q" }, h("p", {}, q), choice(o, o[r], v => { if (v) ok++; if (++n === w.mc.length) end(ok); })))), ownBox(w.key, Object.keys(core)));
   paint(); if (window.ResizeObserver) new ResizeObserver(() => { if (!cur) paint(); }).observe(art); document.fonts?.ready.then(() => { if (!cur) paint(); });
 }
+
+/* ---------- listening ---------- */
+/* Проигрыватель: строки [голос 0–3, имя, текст]. В приложении claude.ai читают голоса Claude, на обычном сайте голоса устройства. */
+const VOX = ["buttery", "rounded", "airy", "glassy"]; let pace = 1;
+function player(lines, label = "Слушать", onDone) {
+  let on = false, paused = false, my = 0, off = null; const main1 = btn("", () => on ? toggle() : play(), "go"), stop = btn("Стоп", () => { quietNow(); reset(); }, "quiet"), msg = h("span", { cls: "mut small", "aria-live": "polite" });
+  const face = () => { main1.textContent = !on ? label : paused ? "Дальше" : "Пауза"; stop.hidden = !on; }, reset = () => { on = paused = false; off?.(); off = null; msg.textContent = ""; face(); };
+  const toggle = () => { paused = !paused; if (tts?.pause && !local) paused ? tts.pause() : tts.resume(); else paused ? speechSynthesis.pause() : speechSynthesis.resume(); face(); };
+  let local = false;
+  async function play() {
+    quietNow(); my = turn; on = true; paused = false; local = false; face(); const alive = () => my === turn && main1.isConnected, many = new Set(lines.map(l => l[0])).size > 1;
+    const who = i => { if (many && lines[i]?.[1]) msg.textContent = lines[i][1]; };
+    try {
+      if (tts) { off = tts.onLine?.(({ id }) => who(+id)); const all = lines.map((l, i) => ({ text: l[2], id: String(i), language: "en", ...(many || l[1] ? { voice: VOX[l[0]] } : {}) })), packs = [[]]; let n = 0;
+        for (const x of all) { if (n + x.text.length > 1900 && packs[packs.length - 1].length) { packs.push([]); n = 0; } packs[packs.length - 1].push(x); n += x.text.length; }
+        let k = 0; for (const p of packs) { while (paused && alive()) await nap(200); if (!alive()) return reset(); await (k++ && tts.add && !paused ? tts.add(p) : tts.speak(p, { rate: pace })); } }
+      else throw { code: "unavailable" };
+    } catch (e) {
+      if (!alive()) return reset(); if (!["not_granted", "unavailable"].includes(e?.code)) { msg.textContent = ""; on = false; face(); if (e?.code === "rate_limited") msg.textContent = "Голос просит паузу, попробуйте через минуту."; return; }
+      if (!window.speechSynthesis) { reset(); msg.textContent = "На этом устройстве нет английского голоса."; return; } local = true;
+      const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)).sort((a, b) => /GB/i.test(b.lang) - /GB/i.test(a.lang));
+      for (let i = 0; i < lines.length; i++) { who(i); for (const part of lines[i][2].match(/[^.!?]+[.!?]+["”’]?\s*|[^.!?]+$/g) || []) { if (!alive()) return reset(); await new Promise(done => { const u = new SpeechSynthesisUtterance(part), v = vs[lines[i][0] % Math.max(1, vs.length)]; if (v) u.voice = v; u.lang = v?.lang || "en-GB"; u.rate = .95 * pace; u.pitch = [1, .85, 1.12, 1.03][lines[i][0]] || 1; u.onend = u.onerror = done; speechSynthesis.speak(u); }); } }
+    }
+    if (alive()) { reset(); onDone?.(); } else reset();
+  }
+  const beat = setInterval(() => { if (!main1.isConnected && ++gone > 1) return clearInterval(beat); if (on && !paused) awake(); }, 1e4); let gone = 0;   // запись звучит: время идёт и без касаний
+  face(); return h("div", { cls: "row" }, main1, stop, msg);
+}
+const paceBar = () => { const b = h("div", { cls: "row", role: "group", "aria-label": "Скорость" }); const draw = () => b.replaceChildren(h("span", { cls: "mut small" }, "Скорость:"), ...[[.85, "Медленнее"], [1, "Обычная"], [1.15, "Быстрее"]].map(([v, t]) => btn(t, () => { pace = v; try { tts?.setRate?.(v); } catch (e) {} draw(); }, "pick", { "aria-pressed": String(pace === v) }))); draw(); return b; };
+const LPARTS = { 1: ["Part 1. Multiple choice", "Три коротких разговора, к каждому по два вопроса."], 2: ["Part 2. Sentence completion", "Один рассказчик, восемь пропусков. Пишите слова так, как их услышали."], 3: ["Part 3. Interview", "Длинное интервью, шесть вопросов с четырьмя вариантами."], 4: ["Part 4. Multiple matching", "Пять говорящих и два задания сразу. В каждом списке три варианта лишние."] };
+function listening() {
+  page(main(h("h1", { style: "font-size:34px" }, "Listening"), h("p", { cls: "mut" }, "Формат C1 Advanced: четыре части. На экзамене каждую запись дают дважды, здесь слушайте сколько хотите. После проверки откроется текст записи: незнакомые слова можно отмечать, как в Reading."),
+    ...[1, 2, 3, 4].flatMap(n => [h("h2", { style: "margin-top:14px" }, LPARTS[n][0]), h("p", { cls: "mut" }, LPARTS[n][1]), h("div", { cls: "list" }, LISTEN.filter(l => l.part === n).map(l => { const r = S.r["l-" + l.id], v = vd("L" + l.id)["#res"]; return h("button", { type: "button", cls: r ? "udone" : "", on: () => go("listen-" + l.id) }, h("b", {}, l.title), h("small", {}, l.ru), h("span", { cls: "r" }, r ? `✓ ${v || "пройдено"}` : "")); }))])));
+}
+function listenPage(id) {
+  const l = LISTEN.find(x => x.id === id); if (!l) return listening(); const sc = "L" + id, items = [], val = k => vd(sc)[k], done = () => val("#done") === 1, foot = h("div", { cls: "stack" }), text = h("div", { cls: "stack" }), letters = "ABCDEFGH"; let no = 0;
+  const bodies = l.recs.map((r, ri) => { const el = [];
+    for (const [q, o, right] of r.mc || []) { const k = "q" + ++no, box = h("div", { cls: "opts col" }), draw = () => box.replaceChildren(...o.map((t, i) => btn(`${letters[i]}. ${t}`, () => { if (done()) return; setV(sc, k, i); draw(); }, done() ? i === right ? "ok" : val(k) === i ? "bad" : "" : val(k) === i ? "sel" : "", { "aria-pressed": String(val(k) === i), disabled: done() }))); draw(); items.push({ k, draw, ok: () => val(k) === right }); el.push(h("div", { cls: "q" }, h("p", {}, `${no}. ${q}`), box)); }
+    for (const [q, ans] of r.gaps || []) { const k = "q" + ++no, [a, b] = q.split("___"), i = h("input", { cls: "gap wide", id: "l" + ++uid, "aria-label": "Пропуск " + no, ...PEN, value: val(k) || "" }), note = h("span", {}), ok = () => { const v = clean(val(k) || "").replace(/^(a|an|the) /, ""); return same(v, ans) || slip(v, ans) && v.length > 3; }; i.addEventListener("input", () => { setV(sc, k, i.value); });
+      const draw = () => { i.value = val(k) || ""; i.readOnly = done(); i.classList.toggle("ok", done() && ok()); i.classList.toggle("bad", done() && !ok()); note.replaceChildren(done() && !ok() ? h("b", { cls: "good" }, " " + ans[0]) : ""); }; draw(); items.push({ k, draw, ok }); el.push(h("div", { cls: "q" }, h("p", {}, `${no}. ${a}`, i, note, b))); }
+    for (const [t, o, right] of r.tasks || []) { el.push(h("h3", { style: "margin-top:18px" }, t), h("div", { cls: "mut" }, o.map((x, i) => h("div", {}, `${letters[i]}. ${x}`))));
+      right.forEach((a, si) => { const k = "q" + ++no, sel = h("select", { id: "l" + ++uid, "aria-label": `Speaker ${si + 1}`, class: "txt" }, h("option", { value: "" }, "Выберите"), o.map((x, i) => h("option", { value: String(i) }, `${letters[i]}. ${x}`))), note = h("span", {}); sel.addEventListener("change", () => setV(sc, k, sel.value === "" ? undefined : +sel.value));
+        const draw = () => { sel.value = val(k) === undefined ? "" : String(val(k)); sel.disabled = done(); note.className = done() ? val(k) === a ? "good" : "err" : ""; note.textContent = done() ? val(k) === a ? "верно" : `${letters[a]}. ${o[a]}` : ""; }; draw(); items.push({ k, draw, ok: () => val(k) === a }); el.push(h("div", { cls: "row", style: "margin:8px 0" }, h("b", { style: "min-width:92px" }, `Speaker ${si + 1}`), sel, note)); }); }
+    const lines = l.part === 4 ? r.lines.flatMap(([v, n, t]) => [[v, n, n + "."], [v, n, t]]) : r.lines;
+    return h("section", { cls: "drill" }, h("h2", {}, r.name), h("p", {}, r.about), player(lines), h("div", {}, el)); });
+  const script = () => { const box = h("div", { cls: "stack" }); readText(box, { key: "l" + id, title: l.title, text: l.recs.flatMap(r => [...(l.recs.length > 1 ? [r.name.toUpperCase()] : []), ...r.lines.map(([, n, t]) => l.part === 2 ? t : `${n.toUpperCase()}: ${t}`)]), mc: [], words: [], bare: true }, true, () => {}); text.replaceChildren(h("h2", { style: "margin-top:22px" }, "Текст записи"), h("p", { cls: "mut" }, "Включите запись ещё раз и следите по тексту."), box); };
+  const show = () => { items.forEach(x => x.draw()); if (!done()) { text.replaceChildren(); return foot.replaceChildren(h("div", { cls: "row" }, btn("Проверить", () => { const empty = items.filter(x => val(x.k) === undefined || val(x.k) === "").length; if (empty && !foot.dataset.sure) { foot.dataset.sure = 1; foot.append(h("p", { cls: "note" }, `Без ответа: ${empty}. Можно послушать ещё раз или нажать «Проверить» снова.`)); return; } setV(sc, "#done", 1); const n = items.filter(x => x.ok()).length; setV(sc, "#res", `${n} из ${items.length}`); S.r["l-" + id] = Date.now(); save(); show(); foot.scrollIntoView({ block: "center" }); }, "go"))); }
+    delete foot.dataset.sure; const n = items.filter(x => x.ok()).length; foot.replaceChildren(h("div", { cls: "box stack" }, h("p", {}, h("b", {}, `${n} из ${items.length}`), n === items.length ? ". Без единой ошибки." : ". Послушайте запись ещё раз и найдите места, где ошиблись."), h("div", { cls: "row" }, btn("Пройти заново", () => { quietNow(); redoAll(); show(); scrollTo(0, 0); }), next ? btn("Следующее задание", () => go("listen-" + next.id), "go") : ""))); script(); };
+  const redoAll = () => { S.v = { ...S.v, [sc]: { t: Date.now(), d: {} } }; save(); }, next = LISTEN[LISTEN.indexOf(l) + 1];
+  page(main(h("div", {}, h("p", { cls: "mut" }, LPARTS[l.part][0]), h("h1", { style: "font-size:34px" }, l.title)), h("p", { cls: "mut" }, "Сначала прочитайте вопросы, потом включайте запись."), paceBar(), ...bodies, foot, text)); show();
+}
+
+/* ---------- speaking: вопросы ---------- */
+const askedAll = (id, qs) => qs.every((_, n) => S.r["q-" + id + "-" + n]);
+function speakPage(id) {
+  const big = BIG.find(b => "b-" + b.id === id), u = UNITS.find(x => x.id === id), qs = big ? big.qs : UQ[id]; if (!qs) return talk();
+  const ph = big ? big.ph : u.words.map(w => w.en), used = new Set(), tick = h("p", { cls: "mut" }), words = h("div", { cls: "opts" }, ph.map(t => btn(t, e => { const b = e.currentTarget; used.has(t) ? used.delete(t) : used.add(t); b.classList.toggle("ok", used.has(t)); count(); }))), count = () => { tick.textContent = used.size ? `Прозвучало: ${used.size} из ${ph.length}.` : "Нажимайте на выражения, которые прозвучали в ваших ответах."; }; count();
+  const twists = shuffle(TWIST), card = (q, n) => { const k = "q-" + id + "-" + n, place = h("div", {}), row = h("div", { cls: "row" }), draw = () => row.replaceChildren(ear(q, "Послушать"), btn(place.firstChild ? "Свернуть" : "Ответить", () => { if (place.firstChild) { quietNow(); place.replaceChildren(); } else place.replaceChildren(speech({ q, words: ph.map(x => [x]) })); draw(); }, "tea"), btn(S.r[k] ? "✓ Ответила" : "Ответила", () => { if (S.r[k]) { S.r[k] = 0; } else S.r[k] = Date.now(); save(); draw(); }, "pick", { "aria-pressed": String(!!S.r[k]) })); draw();
+    return h("section", { cls: "drill" }, h("h2", { style: "font-size:24px" }, q), h("p", { cls: "mut" }, "Вызов: " + twists[n % twists.length]), row, place); };
+  const t = big?.task, list = big ? BIG.map(b => "b-" + b.id) : Object.keys(UQ), next = list[list.indexOf(id) + 1];
+  page(main(h("div", {}, h("p", { cls: "mut" }, big ? big.ru : u.ru), h("h1", { style: "font-size:34px" }, big ? big.title : u.title)), SOLO ? "" : h("div", {}, btn("Поговорить с Claude на эту тему", () => { talkSet = big ? { kind: "big", id: big.id } : { kind: "unit", i: UNITS.indexOf(u) }; go("speaking"); }, "go")), h("h2", {}, big ? "Полезные фразы" : "Слова темы"), tick, words,
+    t ? h("section", { cls: "drill" }, h("h2", {}, "Обсудить варианты"), h("p", { cls: "mut" }, "Как Part 3 на экзамене: две минуты сравнивайте идеи, потом минута на решение."), h("p", { cls: "en", style: "font-size:23px" }, t.q), h("ul", {}, t.o.map(x => h("li", {}, x))), h("p", {}, h("b", {}, "Решение: "), t.d), speech({ q: `${t.q} (${t.o.join(", ")}) ${t.d}`, words: ph.map(x => [x]) })) : "",
+    h("h2", { style: "margin-top:20px" }, "Вопросы"), h("p", { cls: "mut" }, "Отвечайте вслух минуту или две. «Вызов» под вопросом можно принять или пропустить."), ...qs.map(card), h("div", { cls: "row" }, next ? btn("Следующая тема", () => go("speak-" + next), "go") : "", btn("Весь Speaking", () => go("speaking"), "quiet"))));
+}
+const speakLists = () => [h("h2", {}, "Большие темы"), h("p", { cls: "mut" }, "Темы экзамена C1: задание на обсуждение, восемь вопросов и полезные фразы."), h("div", { cls: "list" }, BIG.map(b => h("button", { type: "button", cls: askedAll("b-" + b.id, b.qs) ? "udone" : "", on: () => go("speak-b-" + b.id) }, h("b", {}, b.title), h("small", {}, b.ru + ". " + b.qs[0]), h("span", { cls: "r" }, asked("b-" + b.id, b.qs))))),
+  h("h2", { style: "margin-top:14px" }, "По темам слов"), h("p", { cls: "mut" }, "Те же темы, что в Vocabulary и Phrasal verbs: отвечайте новыми словами."), h("div", { cls: "list scrolly" }, Object.keys(UQ).map(k => { const u = UNITS.find(x => x.id === k); return h("button", { type: "button", cls: askedAll(k, UQ[k]) ? "udone" : "", on: () => go("speak-" + k) }, h("b", {}, u.title), h("small", {}, u.ru + ": " + u.words.slice(0, 5).map(w => w.en).join(", ") + "…"), h("span", { cls: "r" }, asked(k, UQ[k]))); }))];
+const asked = (id, qs) => { const n = qs.filter((_, i) => S.r["q-" + id + "-" + i]).length; return n === qs.length ? "✓ все вопросы" : n ? `${n} из ${qs.length}` : ""; };
 
 /* ---------- разговор ---------- */
 let talkSet = null, chat = null;
@@ -787,19 +863,19 @@ function scene(t) {
   if (t.kind === "unit") { const u = UNITS[t.i]; return { name: u.title, ph: u.words.map(w => w.en), brief: `Theme: ${u.title}. Get the learner to use these C1 words actively about their own life and work.` }; }
   if (t.kind === "lesson") { const l = LESSONS[t.i]; return { name: l.title, ph: l.words.map(w => w.en), brief: `Theme: ${l.ru}. Talk about this theme in the learner's own life, as a serious adult conversation.` }; }
   if (t.kind === "text") { const w = WEEKS[t.i]; return { name: w.title, ph: w.words.map(x => x[0]), brief: `Discuss this text and the question "${w.q}".\nTEXT: ${w.text.join(" ").replace(/\[\[\d+\|(.*?)\]\]/g, "$1")}` }; }
+  if (t.kind === "big") { const b = BIG.find(x => x.id === t.id); return { name: b.title, ph: b.ph, brief: `Theme: ${b.title}. Discuss it as in Part 4 of the C1 Advanced speaking test, but like friends who disagree a little. Possible questions, ask your own too: ${b.qs.join(" ")}` }; }
   if (t.kind === "art") { const a = ARTICLES[t.i], u = UNITS.find(x => x.id === a.id); return { name: a.title, ph: u.words.map(w => w.en), brief: `Discuss this article and the question "${a.q}".\nTEXT: ${a.text.join(" ")}` }; }
   if (t.kind === "topic") return { name: TOPICS[t.i][0], ph: [], brief: `Scenario: ${TOPICS[t.i][0]}. ${TOPICS[t.i][1]}. Play the other person if the scenario has one.` };
   return { name: t.own, ph: [], brief: `The learner chose this topic: ${JSON.stringify(t.own)}` };
 }
 function talk() {
-  if (SOLO) { talkSet = null; const d = DAYS[0]; return page(main(h("h1", { style: "font-size:34px" }, "Speaking"), h("p", {}, "Живой разговор с Claude работает в версии приложения на claude.ai: там он отвечает вслух и собирает разбор ошибок."), h("div", {}, h("a", { cls: "btn tea", href: APP_URL, target: "_blank", rel: "noopener" }, "Открыть разговор с Claude")), h("h2", { style: "margin-top:14px" }, "Монолог по теме слов"), partList("talk"), h("h2", { style: "margin-top:14px" }, "Shadowing"), partList("shadow"), h("h2", { style: "margin-top:14px" }, "Монолог на 2 минуты"), h("div", { cls: "list" }, [...WEEKS.slice(1).map(w => w.q)].map(q => h("button", { type: "button", on: () => mono({ q, words: (WEEKS.find(w => w.q === q) || { words: d.words.map(w => [w[1]]) }).words }) }, h("b", {}, q)))))); }
+  if (SOLO) { talkSet = null; const d = DAYS[0]; return page(main(h("h1", { style: "font-size:34px" }, "Speaking"), h("p", {}, "Живой разговор с Claude работает в версии приложения на claude.ai: там он отвечает вслух и собирает разбор ошибок."), h("div", {}, h("a", { cls: "btn tea", href: APP_URL, target: "_blank", rel: "noopener" }, "Открыть разговор с Claude")), ...speakLists(), h("h2", { style: "margin-top:14px" }, "Монолог по фразам уроков"), partList("talk"), h("h2", { style: "margin-top:14px" }, "Shadowing"), partList("shadow"), h("h2", { style: "margin-top:14px" }, "Монолог на 2 минуты"), h("div", { cls: "list" }, [...WEEKS.slice(1).map(w => w.q)].map(q => h("button", { type: "button", on: () => mono({ q, words: (WEEKS.find(w => w.q === q) || { words: d.words.map(w => [w[1]]) }).words }) }, h("b", {}, q)))))); }
   if (talkSet) { const t = talkSet; talkSet = null; return converse(scene(t)); }
   const own = h("input", { cls: "txt", id: "topic", placeholder: "Своя тема, можно по-русски" }), pick = t => converse(scene(t));
   page(main(h("h1", { style: "font-size:34px" }, "Speaking"), h("p", { cls: "mut" }, "Claude отвечает вслух и спрашивает дальше. Ошибки он не перебивает, а собирает в разбор."),
     h("div", { cls: "row", style: "flex-wrap:nowrap" }, own, btn("Начать", () => own.value.trim() && pick({ own: own.value.trim() }), "tea")),
-    h("h2", {}, "Монолог по теме слов"), h("p", { cls: "mut" }, "Вопрос на две минуты и выражения темы, которые нужно вставить."), partList("talk"),
-    h("h2", {}, "Разговор на ваших словах"), h("p", { cls: "mut" }, "Claude строит беседу так, чтобы слова блока пригодились."), h("div", { cls: "scrolly" }, h("div", { cls: "list" }, [...UNITS.map((l, i) => [l, "unit", i]), ...LESSONS.map((l, i) => [l, "lesson", i])].map(([l, kind, i]) => h("button", { type: "button", on: () => pick({ kind, i }) }, h("b", {}, l.title + (l.single ? ": слова" : "")), h("small", {}, l.words.slice(0, 4).map(w => w.en).join(", ") + "…"))))),
-    h("h2", {}, "Большие темы и ситуации"), h("div", { cls: "list" }, TOPICS.map(([t, s], i) => h("button", { type: "button", on: () => pick({ kind: "topic", i }) }, h("b", {}, t), h("small", {}, s)))),
+    ...speakLists(), h("h2", { style: "margin-top:14px" }, "Монолог по фразам уроков"), h("p", { cls: "mut" }, "Вопрос на две минуты и выражения темы, которые нужно вставить."), partList("talk"),
+    h("h2", { style: "margin-top:14px" }, "Ситуации с Claude"), h("div", { cls: "list" }, TOPICS.map(([t, s], i) => h("button", { type: "button", on: () => pick({ kind: "topic", i }) }, h("b", {}, t), h("small", {}, s)))),
     h("h2", {}, "Монолог на 2 минуты"), h("p", { cls: "mut" }, "Один вопрос, без подготовки. Потом разбор и второй дубль."), h("div", { cls: "list" }, WEEKS.slice(1).map(w => h("button", { type: "button", on: () => mono(w) }, h("b", {}, w.q)))), h("h2", {}, "Shadowing"), h("p", { cls: "mut" }, "Повторять за голосом: предложения с фразами темы и текст."), partList("shadow"),
     S.talks.length > 0 && [h("h2", {}, "Прошлые разборы"), h("div", {}, S.talks.slice(-5).reverse().map(t => h("details", {}, h("summary", { style: "padding:10px 0;cursor:pointer" }, new Date(t.t).toLocaleDateString("ru") + ". " + t.name), fixes(t))))]));
 }
@@ -825,7 +901,7 @@ function converse(sc, old) {
   if (!old || old[old.length - 1].role === "user") turn();
 }
 function speech(w) {
-  const ta = h("textarea", { id: "mono", rows: 6, placeholder: SOLO ? "Можно надиктовать с клавиатуры телефона, если хотите разбор" : "Говорите или пишите", "aria-label": "Монолог" }), clock = h("b", { style: "font:400 40px Alice,serif" }, "2:00"), out = h("div", {}), again = h("div", {}); let left = 120, iv = 0;
+  const ta = h("textarea", { id: "mono" + ++uid, rows: 6, placeholder: SOLO ? "Можно надиктовать с клавиатуры телефона, если хотите разбор" : "Говорите или пишите", "aria-label": "Монолог" }), clock = h("b", { style: "font:400 40px Alice,serif" }, "2:00"), out = h("div", {}), again = h("div", {}); let left = 120, iv = 0;
   const tick = btn("Запустить время", () => { clearInterval(iv); left = 120; clock.textContent = "2:00"; iv = setInterval(() => { if (!clock.isConnected) return clearInterval(iv); left = Math.max(0, left - 1); clock.textContent = (left / 60 | 0) + ":" + String(left % 60).padStart(2, "0"); if (!left) clearInterval(iv); }, 1000); });
   const check = btn("Разобрать", async () => { const v = ta.value.trim(); if (!v) return; clearInterval(iv); check.disabled = true; const r = await feedback(w.q, v, w.words.map(x => x[0]), out); check.disabled = false; if (r) again.replaceChildren(btn("Второй дубль", () => { ta.value = ""; clock.textContent = "2:00"; ta.scrollIntoView({ block: "center" }); again.replaceChildren(); }, "tea")); }, "go");
   const copy = btn("Скопировать для Claude", async () => { const v = ta.value.trim(); if (!v) return out.replaceChildren(h("p", { cls: "note" }, "Сначала надиктуйте или напишите ответ.")); const s = `Я учу английский, иду от B2+ к C1. Вопрос: ${w.q}\nМой ответ: ${v}\nРазбери по-русски не больше шести мест: сначала ошибки, потом что сказать естественнее. Я хотела употребить: ${w.words.map(x => x[0]).join(", ")}.`; try { await navigator.clipboard.writeText(s); out.replaceChildren(h("p", { cls: "note good" }, "Скопировано. Вставьте в чат с Claude.")); } catch (e) { out.replaceChildren(h("textarea", { rows: 5, readOnly: true, value: s, "aria-label": "Текст для Claude" })); } });
@@ -1073,7 +1149,7 @@ function route(at) {
   $("#nav [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" });
   state = {}; chat = null;
   if (a === "day") dayPage(b - 1, typeof at === "number" ? at : undefined);
-  else if (a === "words") wordsTab(p.includes("-") ? b : null); else if (a === "phrasal") wordsTab("phrasal"); else if (a === "formation") formation(p.includes("-") ? b : null); else if (a === "uoe") uoe(); else if (a === "reading" || a === "texts") reading(); else if (SOON[a]) soon(a); else if (a === "time") timePage();
+  else if (a === "words") wordsTab(p.includes("-") ? b : null); else if (a === "phrasal") wordsTab("phrasal"); else if (a === "formation") formation(p.includes("-") ? b : null); else if (a === "uoe") uoe(); else if (a === "reading" || a === "texts") reading(); else if (a === "prep" || a === "confuse") pairPage(a); else if (a === "listening") listening(); else if (a === "listen") listenPage(b); else if (a === "speak") speakPage(b); else if (a === "time") timePage();
   else if (a === "part") { const [n, k] = b.split("-"); DAYS[n - 1] && parts(DAYS[n - 1]).some(([x]) => x === k) ? dayPage(n - 1, 0, k) : home(); } else if (a === "test") test(); else if (a === "more") more();
   else if (a === "lesson") lesson(b - 1, typeof at === "number" ? at : undefined);
   else if (a === "lessons") wordsTab();

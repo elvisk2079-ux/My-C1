@@ -2,7 +2,7 @@
 // слово | часть речи | перевод | определение | пример с [[формой]] | предложение {{верно/неверно/неверно}} | по-русски = English with [[form]] | производные «pos слово = перевод; …» или «-»
 const BLOCKS = [];
 const blocks = s => { let b; for (const line of s.trim().split("\n")) { const t = line.trim(); if (!t) continue;
-  if (t[0] === ">") b.story = t.slice(1).trim(); else if (t[0] === "#") { const [id, title, ru] = t.slice(1).split("|").map(x => x.trim()); BLOCKS.push(b = { id, title, ru, rows: [] }); } else b.rows.push(t.split(" | ").map(x => x.trim())); } };
+  if (t[0] === "!") (b.notes ||= []).push(t.slice(1).trim()); else if (t[0] === ">") b.story = t.slice(1).trim(); else if (t[0] === "#") { const [id, title, ru] = t.slice(1).split("|").map(x => x.trim()); BLOCKS.push(b = { id, title, ru, rows: [] }); } else b.rows.push(t.split(" | ").map(x => x.trim())); } };
 blocks(`
 # k1 | People up close | Характер
 aloof | adj | отчуждённый, холодный в общении | not friendly, keeping a distance from other people | He seemed [[aloof]] at first, but he was just shy. | She never joins us for lunch, so people think she’s {{aloof/amiable/candid}}. | Новый сосед держится отчуждённо. = The new neighbour is rather [[aloof]] | n aloofness = отчуждённость
