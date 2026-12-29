@@ -15,10 +15,11 @@ for (const [d] of SETS) for (const w of LESSONS.find(l => l.id === d.id + "w").w
   if (done) d.gloss.push([w.en, w.ru, w.ex]);
 }
 /* ---------- вкладка «Слова»: блоки по 10 из blocks1.js, blocks2.js ---------- */
-const UNITS = BLOCKS.map(b => ({ ...b, sc: b.id, words: b.rows.map(([en, pos, ru, def, ex, pk, tr, fam]) => { const id = "k-" + en.replace(/ /g, "-"), bare = t => t.replace(/\[\[(.*?)\]\]/, "$1"), [q, m] = tr.split(" = "), form = m.match(/\[\[(.*?)\]\]/)[1], pick = pk.replace(/\{\{(.*?)\}\}/, (_, o) => "{{*" + o.replace(/\//g, "|") + "}}");
+const UNITS = BLOCKS.map(b => ({ ...b, sc: b.id, words: b.rows.map(([en, pos, ru, def, ex, pk, tr, fam]) => { const id = "k-" + en.replace(/ /g, "-"), bare = t => t.replace(/\[\[(.*?)\]\]/g, "$1"), marked = t => [...t.matchAll(/\[\[(.*?)\]\]/g)].map(x => x[1]), [q, m] = tr.split(" = "), form = marked(m).join("( [a-z' ]*)? "), pick = pk.replace(/\{\{(.*?)\}\}/, (_, o) => "{{*" + o.replace(/\//g, "|") + "}}");
   EXAMPLES[id] = [pk.replace(/\{\{(.*?)\/.*?\}\}/, "$1"), /[.?!”]$/.test(bare(m)) ? bare(m) : bare(m) + "."];
   if (fam !== "-") FAMILY[id] = { s: [], f: [{ pos, en, ru }, ...fam.split(/; (?=(?:v|n|adj|adv) [a-z])/).map(x => { const [, p, e, t] = x.match(/^(\w+) (.+?) = (.+)$/); return { pos: p, en: e, ru: t }; })] };
-  return { id, en, pos, ru, def, ex: bare(ex), gapped: ex, pick, tr: [q, /[.?!”]$/.test(bare(m)) ? bare(m) : bare(m) + ".", form.toLowerCase() + "|" + en], own: "Одно предложение про себя, свою работу или учеников с этим словом." }; }) }));
+  return { id, en, pos, ru, def, ex: bare(ex), gapped: ex, form: marked(ex).join(" "), pick, tr: [q, /[.?!”]$/.test(bare(m)) ? bare(m) : bare(m) + ".", form.toLowerCase() + "|" + en], own: "Одно предложение про себя, свою работу или учеников с этим словом." }; }) }));
+const GROUPS = [["Слова по темам", "200 слов B2+ и C1.", UNITS.filter(u => u.id[0] === "k")], ["Фразовые глаголы", "По темам: в каждой теме разные глаголы и история, где они встречаются все вместе.", UNITS.filter(u => u.id[0] === "p")], ["Из книги One Plus One", "Ваши слова из романа Джоджо Мойес.", UNITS.filter(u => u.id[0] === "b")]];
 const UWORDS = UNITS.flatMap(u => u.words);
 /* ударение: показываем знаком над гласной */
 const stressed = (t, pos) => t.split(/([ -])/).map(w => { const i = w === "convict" && pos === "n" ? 1 : STRESS[w.toLowerCase()]; return i == null ? w : (w.slice(0, i + 1) + "\u0301" + w.slice(i + 1)).normalize("NFC"); }).join("");
@@ -264,7 +265,7 @@ const Q = {
     out.append(h("div", { cls: "row" }, btn("Сказала, показать", show, "go"), btn("Написать", write, "quiet")));
     return [h("p", {}, ru), out]; },
   write(w, done) { const x = writer({ ans: [w.en], line: true, done }); return [h("p", {}, h("b", {}, w.ru)), h("p", { cls: "mut" }, `${w.def} (${POSN[w.pos]}, ${w.en[0]}…)`), x.ta, x.el]; },
-  gap(w, done) { const [a, f, b] = w.gapped.split(/\[\[|\]\]/), g = h("b", {}, f[0] + "_____"), x = writer({ ans: [f], full: [a + f + b], line: true, done: v => { g.textContent = f; g.className = v ? "good" : "err"; done(v); } }); return [h("p", { cls: "en", style: "font-size:21px;line-height:1.4" }, a, g, b), h("p", { cls: "small mut" }, w.ru), x.ta, x.el]; },
+  gap(w, done) { const bits = w.gapped.split(/\[\[|\]\]/), gs = bits.map((t, i) => i % 2 ? h("b", {}, (i === 1 ? t[0] : "") + "_____") : t), x = writer({ ans: [w.form], full: [bits.join("")], line: true, done: v => { gs.forEach((g, i) => { if (i % 2) { g.textContent = bits[i]; g.className = v ? "good" : "err"; } }); done(v); } }); return [h("p", { cls: "en", style: "font-size:21px;line-height:1.4" }, gs), h("p", { cls: "small mut" }, w.ru), x.ta, x.el]; },
   own(w, done) { const out = h("div", {}), ta = h("textarea", { id: "o" + ++uid, rows: 3, "aria-label": "Ваш ответ" }); let first = true;
     const c = btn("Проверить с Claude", async () => { const v = ta.value.trim(); if (!v || c.disabled) return; c.disabled = true; const ok = await checkSentence(v, w.en, w.pos ? "Write your own true sentence with the target word." : "Answer the question about yourself: " + w.own, out); c.disabled = false; if (ok != null && first) { first = false; done(true); } }, "go");
     return [w.pos ? h("p", { cls: "en", style: "font-size:23px" }, w.en) : h("p", { cls: "en", style: "font-size:21px" }, w.own), h("p", { cls: "small mut" }, w.pos ? w.ru : w.en + " · " + w.ru), ta, h("div", { cls: "row" }, c, micFor(ta)), out]; }
@@ -274,7 +275,7 @@ function solved(type, w, ok) {
   const put = (t, a, b, o) => { const [x, , y] = t.split(a); return h("p", {}, x, h("b", { cls: "good" }, o), y); }, ans = t => h("div", { cls: "opts" }, h("button", { type: "button", cls: "ok", disabled: true }, t));
   const body = { ruen: () => [h("p", {}, w.ru), ans(w.en)], def: () => [h("p", {}, w.def), ans(w.en)], hear: () => [h("p", {}, w.ex), ans(w.en)],
     pick: () => put(w.pick, /\{\{|\}\}/, 0, w.pick.split(/\{\{|\}\}/)[1].split("|").find(x => x[0] === "*").slice(1)), fill: () => [put(w.fill, /\[\[|\]\]/, 0, w.fill.split(/\[\[|\]\]/)[1]), h("p", { cls: "small mut" }, w.ru)],
-    write: () => [h("p", {}, w.ru), ans(w.en)], gap: () => put(w.gapped, /\[\[|\]\]/, 0, w.gapped.split(/\[\[|\]\]/)[1]),
+    write: () => [h("p", {}, w.ru), ans(w.en)], gap: () => h("p", {}, w.gapped.split(/\[\[|\]\]/).map((t, i) => i % 2 ? h("b", { cls: "good" }, t) : t)),
     tf: () => [h("p", {}, w.tf[0]), ans(w.tf[1] ? "Верно" : "Ошибка"), w.tf[1] ? "" : h("p", { cls: "note" }, "Правильно: ", h("b", {}, w.tf[2]))], order: () => [h("p", { cls: "mut" }, w.ru), ans(w.order)],
     sit: () => { const [a, b] = w.sit[0].split("___"); return h("p", {}, a, h("b", { cls: "good" }, w.sit[1]), b); }, tr: () => [h("p", {}, w.tr[0]), h("p", { cls: "en", style: "font-size:21px" }, w.tr[1])], own: () => h("p", { cls: "en", style: "font-size:21px" }, w.own) }[type]();
   return h("div", { cls: "q" }, body, h("p", { cls: "note " + (ok ? "good" : "err") }, ok ? "Сделано." : "Была ошибка."));
@@ -347,7 +348,7 @@ const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i])
 /* одна длинная страница: карточки, трекер со всеми словами, ниже упражнения подряд */
 /* ---------- словообразование: семьи слов и три упражнения ---------- */
 const FAM_SINCE = Date.UTC(2026, 11, 29, 12, 0);  // раздел появился; у пройденных раньше «Слов» кнопка остаётся синей
-const POSN = { v: "глагол", n: "сущ.", adj: "прил.", adv: "наречие", prep: "предлог" };
+const POSN = { v: "глагол", n: "сущ.", adj: "прил.", adv: "наречие", prep: "предлог", conj: "союз", phr: "выражение" };
 const famWords = l => l.single || l.rows ? l.words.filter(w => FAMILY[w.id]) : [];
 const speakSlow = async t => { quietNow(); try { await voice(t, .85); } catch (e) { sayLocal(t); } };
 const sayBtn = (x, cls = "en") => btn(stressed(x.en, x.pos), () => speakSlow(x.en), cls + " snd", { title: "Послушать" }); // convict: у глагола и существительного разное ударение, голос выбирает сам
@@ -356,7 +357,7 @@ function famTable(l) {
   return h("section", { cls: "drill", id: "fam" }, h("h2", {}, "Словообразование"), h("p", { cls: "mut" }, "Нажмите на любое слово, и оно прозвучит. Знак над гласной показывает ударение: у однокоренных слов оно часто сдвигается."), h("div", { cls: "fams" }, famWords(l).map(w => { const f = FAMILY[w.id], stem = w.en.replace(/^(to|an?|the|from the|in) /, "").replace(/ (for|to) something$/, "");
     return h("div", { cls: "fam" }, h("div", { cls: "row sp" }, h("h3", {}, stem), f.f.length > 1 ? btn("Все подряд", () => speakSlow(f.f.map(x => x.en).join(". ") + "."), "quiet small") : ""), f.f.map(x => h("div", { cls: "fr" }, h("small", {}, POSN[x.pos]), sayBtn(x), h("span", {}, x.ru))), f.note ? h("p", { cls: "small mut" }, f.note) : ""); })));
 }
-function famDrills(l, onHit, only) {
+function famDrills(l, onHit, only, num) {
   const sc = l.id + ".fam", ws = only ? famWords(l).filter(w => only.includes(w)) : famWords(l).filter(w => FAMILY[w.id].s.length === 2), word = s => s.match(/\[\[(.*?)\]\]/)[1].split("|"), kinds = [];
   const later2 = (w, s) => { const f = FAMILY[w.id], used = f.s.flatMap(word), c = f.f.slice(1).filter(x => !used.includes(x.en)); return c[0] || f.f.find((x, i) => i && x.en !== word(f.s[1])[0]) || f.f[1]; };
   const alike = (x, y) => x.pos === y.pos && x.ru.split(/[,;]/)[0] === y.ru.split(/[,;]/)[0];
@@ -379,7 +380,7 @@ function famDrills(l, onHit, only) {
     const total = () => { const v = ws.map(w => vd(sc)[k + "." + w.id]); if (v.some(x => x === undefined)) { foot.replaceChildren(); return; } mark.textContent = "пройдено"; const bad = ws.filter((w, i) => !v[i]);
       foot.replaceChildren(h("span", { cls: bad.length ? "err" : "good" }, bad.length ? `Ошибок: ${bad.length}.` : "Без ошибок."), bad.length ? btn(`Повторить ошибки (${bad.length})`, () => { redo(sc, k, bad.map(w => w.id)); draw(); }) : "", btn("Заново", () => { redo(sc, k); draw(); }, "quiet")); };
     const draw = () => { host.replaceChildren(...mixed(ws, sc, k).map(w => { let once = false; const q = h("div", { cls: "q" }, ...make[k](w, ok => { if (once) return; once = true; setV(sc, k + "." + w.id, ok ? 1 : 0); total(); check(); }, vd(sc)[k + "." + w.id])); q.dataset.k = sc + "|" + k + "." + w.id; return q; })); total(); };
-    draw(); return h("section", { cls: "drill" }, h("h2", {}, `${only ? 7 : 11 + j}. ${t} `, mark), h("p", { cls: "mut" }, how), host, foot); });
+    draw(); return h("section", { cls: "drill" }, h("h2", {}, `${only ? num : 11 + j}. ${t} `, mark), h("p", { cls: "mut" }, how), host, foot); });
 }
 
 function board(l, drills, { onHit } = {}) {
@@ -416,18 +417,18 @@ function setMark(id, v) { S.k = { ...S.k, [id]: { v, t: Date.now() } }; const x 
 const needOf = u => u.words.filter(w => ["new", "learn"].includes(markOf(w.id))), sorted = u => u.words.every(w => markOf(w.id));
 const UDR = [["match", "Пары", HOW.match], ["pick", "Точное слово", "Похожие слова, но подходит только одно."], ["hear", "На слух", HOW.hear.replaceAll("выражение", "слово")], ["write", "Вспомни слово", "По переводу и определению. Первая буква дана."], ["gap", "Вставь по памяти", "Напишите слово в нужной форме."], ["tr", "Переведи", HOW.tr]];
 const drillsFor = ws => UDR.filter(([k]) => k !== "match" || ws.length > 2);
-const unitDone = u => { const ws = needOf(u); return sorted(u) && ws.every(w => drillsFor(ws).every(([k]) => vd(u.sc)[k + "." + w.id] !== undefined) && (!FAMILY[w.id] || vd(u.sc + ".fam")["ru." + w.id] !== undefined)); };
+const unitDone = u => { const ws = needOf(u); return sorted(u) && (!u.story || !ws.length || vd(u.sc)["story.all"] !== undefined) && ws.every(w => drillsFor(ws).every(([k]) => vd(u.sc)[k + "." + w.id] !== undefined) && (!FAMILY[w.id] || vd(u.sc + ".fam")["ru." + w.id] !== undefined)); };
 const tally = ws => MARKS.map(([v, t]) => [ws.filter(w => markOf(w.id) === v).length, t.toLowerCase()]).reverse().map(([n, t]) => `${t} ${n}`).join(", ");
 function wordCell(w, change) {
   const cell = h("div", {}), draw = () => cell.replaceChildren(h("div", { cls: "fr1" }, sayBtn(w)), h("small", {}, w.ru), h("div", { cls: "marks", role: "group", "aria-label": w.en }, MARKS.map(([v, t]) => btn(t, () => { setMark(w.id, v); draw(); change?.(); }, "m-" + v, { "aria-pressed": String(markOf(w.id) === v) }))), dots(w.id)); draw(); cell.redraw = draw; return cell;
 }
 function wordsTab(id) {
   if (id === "learn") return learnPage(); const u = UNITS.find(x => x.id === id); if (u) return unitPage(u);
-  const at = UNITS.find(x => !unitDone(x)), need = UWORDS.filter(w => ["new", "learn"].includes(markOf(w.id)));
+  const at = GROUPS[0][2].find(x => !unitDone(x)), need = UWORDS.filter(w => ["new", "learn"].includes(markOf(w.id)));
   page(main(h("h1", { style: "font-size:34px" }, "Слова"), h("p", { cls: "mut" }, "По 10 слов. Прогоните карточки и отметьте: «Знаю», «Буду учить» или «Новое». Упражнения подстроятся под отметки, а следующие списки я подберу по ним."),
     h("div", { cls: "row" }, at ? btn(`Начать: ${at.words[0].en}, ${at.words[1].en}…`, () => go("words-" + at.id), "go") : "", need.length ? btn(`Учу сейчас (${need.length})`, () => go("words-learn"), "tea") : ""),
-    h("p", {}, `Всего ${UWORDS.length} слов: ${tally(UWORDS)}.`),
-    h("div", { cls: "list" }, UNITS.map((x, i) => { const d = unitDone(x), n = x.words.filter(w => markOf(w.id)).length; return h("button", { type: "button", cls: d ? "udone" : "", on: () => go("words-" + x.id) }, h("b", {}, `${i + 1}. ${x.title}`), h("small", {}, x.ru + ": " + x.words.map(w => w.en).join(", ")), h("span", { cls: "r" }, d ? "✓ " + (needOf(x).length ? "пройден" : "знаю все") : n ? `отмечено ${n} из 10` : "")); })),
+    h("p", {}, `Ваши отметки: ${tally(UWORDS)}.`), h("div", { cls: "row" }, GROUPS.slice(1).map(([t], j) => btn(t, () => $("#g" + (j + 1)).scrollIntoView(), "quiet"))),
+    ...GROUPS.flatMap(([t, sub, us], j) => [h("h2", { id: "g" + j, style: "margin-top:14px;scroll-margin-top:66px" }, t), h("p", { cls: "mut" }, sub), h("div", { cls: "list" }, us.map((x, i) => { const d = unitDone(x), n = x.words.filter(w => markOf(w.id)).length; return h("button", { type: "button", cls: d ? "udone" : "", on: () => go("words-" + x.id) }, h("b", {}, `${i + 1}. ${x.title.replace("One Plus One: ", "")}`), h("small", {}, x.ru + ": " + x.words.map(w => w.en).join(", ")), h("span", { cls: "r" }, d ? "✓ " + (needOf(x).length ? "пройден" : "знаю все") : n ? `отмечено ${n} из ${x.words.length}` : "")); }))]),
     h("h2", { style: "margin-top:14px" }, "Ещё слова"), h("div", { cls: "list" }, h("button", { type: "button", on: () => go("lessons") }, h("b", {}, "Слова и фразы уроков"), h("small", {}, "Все наборы программы")), h("button", { type: "button", on: () => go("mine") }, h("b", {}, "Мой список"), h("small", {}, "То, что вы отметили в текстах")))));
 }
 function section(n, t, how, ws, run, sc, k, after) {
@@ -436,18 +437,37 @@ function section(n, t, how, ws, run, sc, k, after) {
   start(ws); return h("section", { cls: "drill" }, h("h2", {}, `${n}. ${t} `, mark), h("p", { cls: "mut" }, how), host, foot);
 }
 const runKind = (k, all, sc) => (host, ws, end) => k === "match" ? runMatch(host, ws, end, sc) : runList(host, ws, all, k, end, sc);
+/* история темы: сначала прочитать, потом вернуть глаголы на места. Два соседних кусочка из одного слова это разделённый глагол: asked her out. */
+function storyBits(u) {
+  const bits = u.story.split(/\[\[|\]\]/), gaps = []; let open = null;
+  bits.forEach((t, i) => { if (!(i % 2)) return; if (open) { open.at.push(i); open.t += " " + t; open = null; } else { const g = { at: [i], t }; gaps.push(g); if (!t.includes(" ")) open = g; } });
+  return { bits, gaps };
+}
+function storyRead(u) {
+  const { bits, gaps } = storyBits(u), all = bits.join("");
+  return h("section", { cls: "drill" }, h("h2", {}, "История"), h("p", { cls: "mut" }, "Все глаголы темы в одной истории. Прочитайте или послушайте, представьте картинку: так они запоминаются вместе."), h("div", { cls: "read" }, h("p", {}, bits.map((t, i) => i % 2 ? h("b", { cls: "pv" }, t) : t))), h("div", { cls: "row" }, btn("Слушать историю", () => speakSlow(all)), btn("Стоп", quietNow, "quiet")));
+}
+function storyDrill(u, after) {
+  const { bits, gaps } = storyBits(u), sec = h("section", { cls: "drill" }), done = () => vd(u.sc)["story.all"] !== undefined;
+  const draw = () => { let k = done() ? gaps.length : 0, slips = 0; const slots = bits.map((t, i) => i % 2 ? h("b", { cls: done() ? "good" : "slotb" }, done() ? t : "_____") : t), pool = h("div", { cls: "tiles" }), msg = h("p", { cls: "note" }), foot = h("div", { cls: "row" });
+    const lit = () => slots.forEach((e, i) => { if (i % 2) e.classList.toggle("nowgap", !!gaps[k]?.at.includes(i)); }), fin = () => { pool.hidden = true; const v = vd(u.sc)["story.all"]; msg.className = "note good"; msg.textContent = v ? "Вся история на месте." : "История собрана. Были промахи, можно ещё раз."; foot.replaceChildren(btn("Заново", () => { redo(u.sc, "story"); draw(); }, "quiet")); };
+    if (!done()) shuffle(gaps).forEach(g => pool.append(btn(g.t.toLowerCase(), e => { const b = e.currentTarget, want = gaps[k]; if (b.textContent !== want.t.toLowerCase()) { slips++; b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 400); return; }
+      want.at.forEach(i => { slots[i].textContent = bits[i]; slots[i].className = "good"; }); b.remove(); if (++k === gaps.length) { setV(u.sc, "story.all", slips < 2 ? 1 : 0); fin(); after?.(); } lit(); })));
+    sec.replaceChildren(h("h2", {}, "7. Собери историю"), h("p", { cls: "mut" }, "Верните глаголы на места по порядку. Нужный пропуск подсвечен."), h("div", { cls: "read" }, h("p", {}, slots)), pool, msg, foot); lit(); if (done()) fin(); };
+  sec.dataset.k = u.sc + "|story"; draw(); return sec;
+}
 function unitPage(u) {
-  const i = UNITS.indexOf(u), cards = h("div", {}), info = h("p", { cls: "mut" }), work = h("div", { cls: "stack" }), chip = h("div", {}); let all = null;
-  const status = () => { const d = unitDone(u); info.textContent = `Отмечено ${u.words.filter(w => markOf(w.id)).length} из 10: ${tally(u.words)}.`; chip.replaceChildren(h("span", { cls: d ? "chip on" : "chip" }, d ? "✓ Блок пройден" : `Блок ${i + 1} из ${UNITS.length}`)); };
+  const i = UNITS.indexOf(u), mates = GROUPS.find(g => g[2].includes(u))[2], next = mates[mates.indexOf(u) + 1], cards = h("div", {}), info = h("p", { cls: "mut" }), work = h("div", { cls: "stack" }), chip = h("div", {}); let all = null;
+  const status = () => { const d = unitDone(u); info.textContent = `Отмечено ${u.words.filter(w => markOf(w.id)).length} из ${u.words.length}: ${tally(u.words)}.`; chip.replaceChildren(h("span", { cls: d ? "chip on" : "chip" }, d ? "✓ Блок пройден" : `Блок ${mates.indexOf(u) + 1} из ${mates.length}`)); };
   const cells = u.words.map(w => wordCell(w, () => { status(); draw(); }));
   onWord = id => cells[u.words.findIndex(w => w.id === id)]?.redraw();
-  const draw = () => { const need = needOf(u), some = need.length > 0 && need.length < 10, ws = some && !all ? need : u.words, list = drillsFor(ws);
-    work.replaceChildren(h("h2", { style: "margin-top:22px" }, "Упражнения"), some ? h("div", { cls: "row", role: "group", "aria-label": "Какие слова" }, btn(`Новые и те, что учу (${need.length})`, () => { all = false; draw(); }, "pick", { "aria-pressed": String(!all) }), btn("Все 10", () => { all = true; draw(); }, "pick", { "aria-pressed": String(!!all) })) : h("p", { cls: "mut" }, sorted(u) && !need.length ? "Вы отметили, что знаете все слова. Блок пройден, упражнения можно пропустить." : "Когда отметите слова, здесь останутся только новые и те, что учите."),
-      ...list.map(([k, t, how]) => section(UDR.findIndex(x => x[0] === k) + 1, t, how, ws, runKind(k, u.words, u.sc), u.sc, k, status)), ...(ws.some(w => FAMILY[w.id]) ? famDrills(u, status, ws) : []),
-      SOLO ? "" : section(8, "Своё предложение", "По желанию: напишите или продиктуйте предложение с этим словом, Claude поправит.", ws, runKind("own", u.words, u.sc), u.sc, "own")); };
-  const deal = () => runCards(cards, u.words, "en", [["Новое", "new"], ["Буду учить", "learn"], ["Знаю", "know", "go"]], (w, v) => { setMark(w.id, v); setV(u.sc, "cards." + w.id, 1); cells[u.words.indexOf(w)].redraw(); status(); return true; }, () => { status(); draw(); cards.replaceChildren(h("div", { cls: "box stack" }, h("p", {}, `Карточки пройдены: ${tally(u.words)}.`), h("div", { cls: "row" }, UNITS[i + 1] && !needOf(u).length ? btn("Следующие 10 слов", () => go("words-" + UNITS[i + 1].id), "go") : "", btn("Ещё круг", () => { redo(u.sc, "cards"); deal(); })))); }, u.sc);
-  page(main(h("div", {}, h("p", { cls: "mut" }, u.ru), h("h1", { style: "font-size:30px" }, u.title)), chip, cards, h("section", { cls: "drill" }, h("h2", {}, "Все слова блока"), info, h("div", { cls: "words" }, cells)), famTable(u), work,
-    h("div", { cls: "row" }, UNITS[i + 1] ? btn("Следующие 10 слов", () => go("words-" + UNITS[i + 1].id), "go") : "", btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("talk"); }, "tea"), btn("Все блоки", () => go("words"), "quiet"))));
+  const draw = () => { const need = needOf(u), some = need.length > 0 && need.length < u.words.length, ws = some && !all ? need : u.words, list = drillsFor(ws);
+    work.replaceChildren(h("h2", { style: "margin-top:22px" }, "Упражнения"), some ? h("div", { cls: "row", role: "group", "aria-label": "Какие слова" }, btn(`Новые и те, что учу (${need.length})`, () => { all = false; draw(); }, "pick", { "aria-pressed": String(!all) }), btn(`Все ${u.words.length}`, () => { all = true; draw(); }, "pick", { "aria-pressed": String(!!all) })) : h("p", { cls: "mut" }, sorted(u) && !need.length ? "Вы отметили, что знаете все слова. Блок пройден, упражнения можно пропустить." : "Когда отметите слова, здесь останутся только новые и те, что учите."),
+      ...list.map(([k, t, how]) => section(UDR.findIndex(x => x[0] === k) + 1, t, how, ws, runKind(k, u.words, u.sc), u.sc, k, status)), u.story ? storyDrill(u, status) : "", ...(ws.some(w => FAMILY[w.id]) ? famDrills(u, status, ws, u.story ? 8 : 7) : []),
+      SOLO ? "" : section(u.story ? 9 : 8, "Своё предложение", "По желанию: напишите или продиктуйте предложение с этим словом, Claude поправит.", ws, runKind("own", u.words, u.sc), u.sc, "own")); };
+  const deal = () => runCards(cards, u.words, "en", [["Новое", "new"], ["Буду учить", "learn"], ["Знаю", "know", "go"]], (w, v) => { setMark(w.id, v); setV(u.sc, "cards." + w.id, 1); cells[u.words.indexOf(w)].redraw(); status(); return true; }, () => { status(); draw(); cards.replaceChildren(h("div", { cls: "box stack" }, h("p", {}, `Карточки пройдены: ${tally(u.words)}.`), h("div", { cls: "row" }, next && !needOf(u).length ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Ещё круг", () => { redo(u.sc, "cards"); deal(); })))); }, u.sc);
+  page(main(h("div", {}, h("p", { cls: "mut" }, u.ru), h("h1", { style: "font-size:30px" }, u.title)), chip, cards, h("section", { cls: "drill" }, h("h2", {}, "Все слова блока"), info, h("div", { cls: "words" }, cells)), u.story ? storyRead(u) : "", famWords(u).length ? famTable(u) : "", work,
+    h("div", { cls: "row" }, next ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("talk"); }, "tea"), btn("Все блоки", () => go("words"), "quiet"))));
   status(); draw(); deal();
 }
 function learnPage() {
