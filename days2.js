@@ -260,7 +260,7 @@ task:{type:"wf",name:"Word formation",text:"A good argument requires {{honesty|H
  why:["Существительное от honest.","Прилагательное: подозрительный, насторожённый.","Существительное: возражение.","Прилагательное на -able: разумный.","Наречие с отрицательной приставкой.","Существительное от strong."]},
 talk:"Change my mind: persuade me of something you believe and most people don’t."},
 
-{ id:"d14", review:["d8","d9","d10","d11","d12","d13"], title:"Two weeks on", ru:"Закрепляем вторую неделю", words:[],
+{ id:"d14", review:["d8","d9","d10","d11","d12","d13"], title:"Mixed practice 2", ru:"Повторение вторых шести тем", words:[],
 text:{title:"The words that stay",p:["Ask people which words they know in a foreign language and they will usually underestimate the figure by half. The missing half is not missing at all. It sits quietly at the back, recognising every joke and answering none of the questions, like a student who has read the book but is hoping not to be asked.",
  "Teachers call this passive vocabulary, which is a little unfair, since the words are not to blame. They have never been given anything to do. A phrase we have met ten times on the page is an acquaintance. It becomes a friend only when we need it, in a hurry, and it turns up.",
  "This explains why lists so often disappoint. Having copied out forty expressions, we feel that something has been achieved, and it slips our mind that copying is not the same as speaking. By contrast, a single phrase used to complain about a real neighbour is seldom forgotten. Anger, it turns out, has an excellent memory, and so has laughter.",
@@ -273,7 +273,7 @@ task:{type:"kwt",name:"Key word transformations",items:[
  ["Although she is shy, she performs every week.","DESPITE","She performs every week ___.",["despite being shy","despite her shyness","despite the fact that she is shy"],"Despite + -ing."],
  ["I forgot all about the meeting.","SLIPPED","The meeting ___.",["slipped my mind","completely slipped my mind"],"slip somebody’s mind."],
  ["I got lost because I didn’t take a map.","TAKEN","I wouldn’t have got lost ___ a map.",["if I had taken","had I taken"],"Нереальное прошлое: if + Past Perfect."]]},
-talk:"What can you say in English now that you couldn’t say two weeks ago?"}
+talk:"What can you say in English now that you couldn’t say a month ago?"}
 );
 
 // Темы дней 15–28: уроки к ним появятся в приложении следующим набором.

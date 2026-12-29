@@ -90,13 +90,13 @@ function writer({ ans, cue = "", full = [], done, own, line, limit }) {
 }
 
 /* ---------- progress: localStorage сразу, личная база как только ответит ---------- */
-const KEY = "my-c1-v1", blank = () => ({ k: {}, w: {}, x: {}, done: {}, g: {}, n: {}, v: {}, r: {}, days: {}, talks: [] });
+const KEY = "my-c1-v1", blank = () => ({ k: {}, w: {}, x: {}, done: {}, g: {}, n: {}, v: {}, r: {}, days: {}, tm: {}, talks: [] });
 let S = blank();
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) {}
 let ref = null, ready = false, dirty = false, writing = false, timer = 0, cloud = "wait";
 const newer = (a = {}, b = {}) => { const o = { ...a }; for (const k in b) if (!o[k] || (b[k].t || 0) > (o[k].t || 0)) o[k] = b[k]; return o; };
 const later = (a = {}, b = {}) => { const o = { ...a }; for (const k in b) if (!o[k] || b[k] > o[k]) o[k] = b[k]; return o; };
-const merge = (a, b) => ({ k: newer(a.k, b.k), w: newer(a.w, b.w), x: newer(a.x, b.x), g: newer(a.g, b.g), n: newer(a.n, b.n), v: newer(a.v, b.v), done: later(a.done, b.done), r: later(a.r, b.r), days: later(a.days, b.days),
+const merge = (a, b) => ({ k: newer(a.k, b.k), w: newer(a.w, b.w), x: newer(a.x, b.x), g: newer(a.g, b.g), n: newer(a.n, b.n), v: newer(a.v, b.v), done: later(a.done, b.done), r: later(a.r, b.r), days: later(a.days, b.days), tm: Object.fromEntries([...new Set([...Object.keys(a.tm || {}), ...Object.keys(b.tm || {})])].map(k => [k, later(a.tm?.[k], b.tm?.[k])])),
   talks: Object.values(Object.fromEntries([...(b.talks || []), ...(a.talks || [])].map(t => [t.t, t]))).sort((p, q) => p.t - q.t).slice(-20) });
 function save() { dirty = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} clearTimeout(timer); timer = setTimeout(push, 1200); }
 async function push() {
@@ -106,8 +106,20 @@ async function push() {
   writing = false; mark(); if (dirty && cloud === "ok") push();
 }
 const mark = () => { const e = $("#cloud"); if (e) e.textContent = cloud === "ok" ? "Прогресс сохраняется в вашем аккаунте и виден на всех устройствах." : cloud === "wait" ? "Подключаю сохранение…" : SOLO ? "Прогресс сохраняется в этом браузере. Перенести его на другое устройство можно в разделе «Ещё»." : "Прогресс пока сохраняется только в этом браузере."; };
-let lastMin = 0;
-for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { const m = Date.now() / 60000 | 0; if (m !== lastMin) { lastMin = m; S.days[day()] = (S.days[day()] || 0) + 1; save(); } }, true);
+/* Время в приложении. S.tm[день][начало захода] = секунды. Идёт, пока страница на экране и ею пользуются: после 3 минут без касаний (или звука) счёт останавливается.
+   Заход продолжается, если пауза меньше 10 минут, в том числе после обновления страницы. S.days это старый счёт в минутах, до 30 декабря. */
+const TIMER = "my-c1-visit", TICK = 15; let alive = Date.now(), ticks = 0;
+for (const ev of ["pointerdown", "keydown", "wheel", "touchmove", "input", "scroll"]) addEventListener(ev, () => { alive = Date.now(); }, { capture: true, passive: true });
+setInterval(() => {
+  const now = Date.now(); if (document.hidden || now - alive > 18e4) return;
+  let v = null; try { v = JSON.parse(localStorage.getItem(TIMER)); } catch (e) {} if (!v || now - v.t > 6e5 || v.day !== day()) v = { day: day(), id: now, sec: 0 };
+  v.sec += TICK; v.t = now; S.tm = { ...S.tm, [v.day]: { ...S.tm[v.day], [v.id]: Math.max(v.sec, S.tm[v.day]?.[v.id] || 0) } };
+  try { localStorage.setItem(TIMER, JSON.stringify(v)); localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (++ticks % 4 === 0) save();
+  document.querySelectorAll("[data-today]").forEach(e => { e.textContent = span(minOn(day())); });
+}, TICK * 1000);
+addEventListener("visibilitychange", () => { if (document.hidden) { dirty = true; push(); } else alive = Date.now(); });
+const minOn = d => (S.days[d] || 0) + Object.values(S.tm[d] || {}).reduce((a, x) => a + x, 0) / 60;
+const span = m => { m = Math.round(m); return m < 60 ? m + " мин" : `${m / 60 | 0} ч` + (m % 60 ? ` ${m % 60} мин` : ""); };
 
 /* Сделанные упражнения: S.v[набор].d["вид.слово"] = 1 верно, 0 была ошибка; "#вид" = который круг. Страница после перезагрузки показывает их сделанными. */
 const vd = sc => S.v[sc]?.d || {}, setV = (sc, k, x) => { S.v = { ...S.v, [sc]: { t: Date.now(), d: { ...vd(sc), [k]: x } } }; save(); };
@@ -120,7 +132,7 @@ const mixed = (ws, sc, type) => { if (!sc) return shuffle(ws); const n = w => { 
 const POS = "my-c1-pos"; let touched = false, back = null, posTimer = 0;
 addEventListener("pointerdown", () => { touched = true; back = null; }, true); addEventListener("wheel", () => { back = null; }, { passive: true });
 function place() { const top = [...document.querySelectorAll("[data-k]")].find(e => e.getBoundingClientRect().bottom > 90); return { hash: location.hash, d: state.d, y: scrollY, k: top && scrollY > 150 ? top.dataset.k : null, off: top ? top.getBoundingClientRect().top : 0, t: Date.now() }; }
-const keepPlace = () => { try { localStorage.setItem(POS, JSON.stringify(place())); } catch (e) {} };
+const keepPlace = () => { try { const p = place(); localStorage.setItem(POS, JSON.stringify(p)); if (LEAF.test(p.hash)) { const t = $("main h1")?.textContent; if (t) { last = { ...p, title: SECNAME[secOf(p.hash.slice(1))?.[0]] + ", " + t }; localStorage.setItem(LAST, JSON.stringify(last)); } } } catch (e) {} };
 addEventListener("scroll", () => { if (back) return; clearTimeout(posTimer); posTimer = setTimeout(keepPlace, 250); }, { passive: true }); addEventListener("pagehide", keepPlace);
 function comeBack() { if (!back || back.hash !== location.hash) return; const e = back.k && [...document.querySelectorAll("[data-k]")].find(x => x.dataset.k === back.k); scrollTo(0, e ? scrollY + e.getBoundingClientRect().top - back.off : back.y); }
 
@@ -141,7 +153,7 @@ const capsReady = Promise.all([cap("sample").then(x => sample = x), cap("tts").t
       ready = true; cloud = "ok"; mark();
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
       if (first && was !== JSON.stringify(blank()) && was !== JSON.stringify(s.data?.())) { dirty = true; push(); }
-      if (first && (["", "home", "review"].includes(location.hash.slice(1)) || !touched && /^#(day|lesson|gram|words)(-|$)/.test(location.hash))) { const b = back || place(); route(state.d); back = b; comeBack(); }
+      if (first && (["", "home", "review", "time", ...Object.keys(SECNAME)].includes(location.hash.slice(1)) || !touched && /^#(day|part|lesson|formation|gram|words)(-|$)/.test(location.hash))) { const b = back || place(); route(state.d); back = b; comeBack(); }
     }, () => { ready = false; cloud = "local"; mark(); });
   } catch (e) { cloud = "local"; mark(); }
 })();
@@ -324,26 +336,79 @@ const recall = (host, ws, free, end) => runCards(host, ws, "ru", [["Не всп�
 /* ---------- экраны ---------- */
 const app = $("#app");
 const go = to => { if (location.hash === "#" + to) route(); else location.hash = to; };
-const page = (...k) => { quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } app.replaceChildren(...k); scrollTo(0, 0); };
+const page = (...k) => { quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } app.replaceChildren(...k); const sec = secOf(location.hash.slice(1)), m = $("main"); if (sec && sec[1] && m) m.prepend(h("div", {}, btn("‹ " + SECNAME[sec[0]], () => go(sec[0]), "quiet crumb"))); scrollTo(0, 0); };
+/* какому разделу принадлежит страница: [раздел, внутренняя ли] */
+function secOf(p) { const [a, b, c] = p.split("-"); if (SECNAME[a] && b == null) return [a, false]; const u = a === "words" ? b[0] === "p" ? "phrasal" : "words" : a === "lesson" || a === "lessons" ? "words" : a === "gram" ? b === "kwt" ? "uoe" : "gram" : a === "grammar" ? "gram" : a === "text" || a === "texts" ? "reading" : a === "formation" ? a : a === "test" ? "gram" : a === "part" ? { gram: "gram", task: "uoe", text: "reading", shadow: "speaking", talk: "speaking", words: "words" }[c] : null; return u ? [u, true] : null; }
 const main = (...k) => h("main", { cls: "in stack" }, ...k);
 const glass = min => { const f = Math.min(1, min / 30), y = 168 - f * 104; return `<svg viewBox="0 0 210 210" role="img" aria-label="Сегодня ${min} из 30 минут"><defs><clipPath id="g"><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z"/></clipPath></defs><ellipse cx="98" cy="188" rx="92" ry="13" fill="#0b2745" opacity=".35"/><path d="M8 178h180q-6 17-32 17H40q-26 0-32-17z" fill="#fff"/><path d="M20 183h156" stroke="#c4d6ea" stroke-width="3"/><path d="M148 78h18q28 0 24 32t-38 32" fill="none" stroke="#fff" stroke-width="10" opacity=".9"/><g clip-path="url(#g)"><rect x="30" y="50" width="130" height="130" fill="#fff" opacity=".18"/><rect x="30" y="${y}" width="130" height="130" fill="#c9601c"/><rect x="30" y="${y}" width="130" height="7" fill="#f0a05c"/><path d="M112 50h26l-10 130h-22z" fill="#0b2745" opacity=".12"/><path d="M58 50h11l8 130H67z" fill="#fff" opacity=".35"/></g><path d="M42 58h108l-9 100q-2 14-16 14H67q-14 0-16-14z" fill="none" stroke="#fff" stroke-width="5"/>${f > .3 ? '<path d="M78 44q-9-10 0-20t0-18M108 44q-9-10 0-20t0-18" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>' : ""}</svg>`; };
 const learned = l => l.words.filter(w => got(w.id) === FULL).length;
 const nextDrill = l => DR.findIndex(([k]) => !S.done[l.id + "." + k]);
 
+/* ---------- разделы ---------- */
+// Порядок и подписи кнопок. Содержание лежит в файлах данных, здесь только какой экран открыть и сколько сделано.
+const SECTIONS = [["words", "Vocabulary", "Слова и фразы по темам"], ["phrasal", "Phrasal verbs", "По ситуациям, с историями"], ["prep", "Prepositions", "Предлоги после слов"], ["confuse", "Confusing words", "Слова, которые путают"], ["formation", "Word formation", "Слово и вся его семья"], ["gram", "Grammar", "Правила от B2 до C2"], ["uoe", "Use of English", "Задания экзамена C1"], ["reading", "Reading", "Статьи и тексты"], ["listening", "Listening", "Формат C1 Advanced"], ["speaking", "Speaking", "Разговор, монологи, shadowing"]];
+const SECNAME = Object.fromEntries(SECTIONS.map(([k, t]) => [k, t]));
+const dayParts = k => DAYS.map((d, i) => [d, i]).filter(([d]) => k === "gram" ? true : parts(d).some(([x]) => x === k));
+const lessonDone = l => DAYDR.every(([x]) => S.done[l.id + "." + x]), bigDone = (t, pre) => t.parts.reduce((a, p) => a + p.ex.length, 0) <= Object.keys(S.g[pre + t.id]?.d || {}).length;
+const COUNT = {                                   // [сделано, всего]
+  words: () => { const us = [...GROUPS[0][2], ...GROUPS[2][2]]; return [us.filter(unitDone).length + LESSONS.filter(lessonDone).length, us.length + LESSONS.length]; },
+  phrasal: () => [GROUPS[1][2].filter(unitDone).length, GROUPS[1][2].length],
+  formation: () => { const f = famSets(); return [f.filter(l => S.done[l.id + ".fam"]).length, f.length]; },
+  gram: () => [GT.filter(t => bigDone(t, "big-")).length + dayParts("gram").filter(([d]) => partDone(d, "gram")).length, GT.length + DAYS.length],
+  uoe: () => [KWT.filter(t => bigDone(t, "kwt-")).length + DAYS.filter(d => partDone(d, "task")).length, KWT.length + DAYS.length],
+  reading: () => [DAYS.filter(d => partDone(d, "text")).length + WEEKS.filter((_, i) => S.r[i]).length, DAYS.length + WEEKS.length],
+  speaking: () => [DAYS.filter(d => partDone(d, "talk")).length + DAYS.filter(d => partDone(d, "shadow")).length, DAYS.length * 2] };
+const LAST = "my-c1-last"; let last = null; try { last = JSON.parse(localStorage.getItem(LAST)); } catch (e) {}
+const LEAF = /^#(words-(?!learn)|lesson-|formation-|part-|gram-|grammar-|text-)/;
 function home() {
-  const min = S.days[day()] || 0, n = due().length, pic = h("div", {}); pic.innerHTML = glass(min);
-  const c = curDay(), i = c < 0 ? DAYS.length - 1 : c, d = DAYS[i], rest = doneToday(), list = parts(d), left = list.filter(([k]) => !partDone(d, k)), mins = left.reduce((a, x) => a + x[2], 0), begun = left.length < list.length;
-  page(h("div", { cls: "band" }, h("div", { cls: "in hero" }, h("div", {}, h("p", { style: "margin:0 0 6px" }, c < 0 ? "Все готовые уроки пройдены" : rest ? `Сегодняшний урок пройден. Следующий, ${when(i)}` : `${when(i)}, урок ${i + 1}`), h("h1", {}, d.title), h("p", {}, c < 0 ? "Повторяйте слова и говорите: новые уроки появятся здесь же." : `${d.ru}. ${d.g ? d.g.name.split(":")[0] + "." : ""}`)), pic,
-      h("div", { cls: "row", style: "grid-column:1/-1" }, c < 0 ? btn("Повторить слова", () => go("review"), "tea") : btn(rest ? "Взять урок вперёд" : begun ? `Продолжить, ещё ${mins} мин` : `Начать, ${mins} минут`, () => go("day-" + (i + 1)), "tea"), n > 0 && btn(`Повторить ${plural(n, "слово", "слова", "слов")}`, () => go("review"), "", { style: "color:var(--ink)" })))),
-    main(c >= 0 && [h("h2", {}, rest ? "Что внутри" : "Сегодня"), h("div", { cls: "list" }, list.map(([k, t, m], j) => h("button", { type: "button", on: () => { jump = j; go("day-" + (i + 1)); } }, h("b", {}, t), h("small", {}, about(d, k)), h("span", { cls: "r" }, partDone(d, k) ? "готово" : m + " мин"))))],
-      h("p", { cls: "small mut" }, `Занимались сегодня: ${plural(min, "минута", "минуты", "минут")} из 30. Урок можно пройти частями, место запомнится.`),
-      !S.g._test && h("div", { cls: "box stack" }, h("p", {}, "Хотите узнать свои пробелы? Тест на 10 минут отметит в программе темы, которым нужно больше внимания."), h("div", {}, btn("Найти пробелы", () => go("test")))),
-      h("p", { cls: "small mut", id: "cloud" })));
+  const min = minOn(day()), n = due().length, pic = h("div", {}); pic.innerHTML = glass(Math.round(min));
+  page(h("div", { cls: "band" }, h("div", { cls: "in hero" }, h("div", {}, h("h1", {}, "MY C1"), h("p", {}, "Сегодня в приложении: ", h("b", { "data-today": "1" }, span(min)), ". Выбирайте любой раздел и любую тему.")), pic,
+      h("div", { cls: "row", style: "grid-column:1/-1" }, last ? btn("Продолжить: " + last.title, () => { back = last; go(last.hash.slice(1)); setTimeout(comeBack, 60); setTimeout(comeBack, 400); setTimeout(() => { back = null; }, 3000); }, "tea") : "", n > 0 && btn(`Повторить ${plural(n, "слово", "слова", "слов")}`, () => go("review"), "", { style: "color:var(--ink)" })))),
+    main(h("div", { cls: "hub" }, SECTIONS.map(([k, t, sub]) => { const c = COUNT[k]?.(); return h("button", { type: "button", on: () => go(k) }, h("b", {}, t), h("small", {}, sub), h("span", {}, !c ? "Скоро" : c[0] ? `пройдено ${c[0]} из ${c[1]}` : plural(c[1], "тема", "темы", "тем"))); })),
+      h("h2", { style: "margin-top:14px" }, "Эта неделя"), weekBars(0), h("div", {}, btn("Всё время занятий", () => go("time"), "quiet")), h("p", { cls: "small mut", id: "cloud" })));
   mark();
 }
-const about = (d, k) => ({ warm: "Вчерашние выражения и карточки", words: d.words.length ? "10 фраз: " + d.words.slice(0, 2).map(w => w[1]).join(", ") + "…" : "Фразы и слова недели вперемешку", vocab: d.words.length ? "10 слов: " + MORE[d.id].slice(2, 6).map(w => w[1]).join(", ") + "…" : "", gram: d.g ? d.g.name : "Ошибки недели и случайные вопросы", text: d.text.title, shadow: "Повторять за голосом: 10 предложений и текст", task: d.task.name, talk: d.talk })[k];
-let jump = null;
-const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).sort(([a], [b]) => (a.day ?? 99) - (b.day ?? 99)).map(([l, i]) => h("button", { type: "button", on: () => go("lesson-" + (i + 1)) }, h("b", {}, l.title + (l.day == null ? "" : l.single ? ": слова" : ": фразы")), h("small", {}, `${l.ru}. ${plural(l.words.length, "выражение", "выражения", "выражений")}, ${l.src}`), h("span", { cls: "r" }, `выучено ${learned(l)} из ${l.words.length}`))));
+const mondayOf = back => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + back * 7); return d; };
+const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+function weekBars(back) {
+  const m = mondayOf(back), ds = [...Array(7).keys()].map(i => { const d = new Date(m); d.setDate(m.getDate() + i); return d; }), v = ds.map(d => minOn(iso(d))), top = Math.max(30, ...v), sum = v.reduce((a, b) => a + b, 0);
+  return h("div", { cls: "stack" }, h("p", {}, "Всего за неделю: ", h("b", {}, span(sum)), sum ? `, ${plural(v.filter(x => x >= 1).length, "день", "дня", "дней")} с занятиями` : ""), h("div", { cls: "week" }, ds.map((d, i) => h("div", { cls: iso(d) === day() ? "now" : "" }, h("small", {}, v[i] >= .5 ? span(v[i]) : ""), h("i", { style: `height:${Math.round(v[i] / top * 110)}px` }), h("span", {}, d.toLocaleDateString("ru", { weekday: "short" }), h("br"), d.getDate())))));
+}
+let weekBack = 0, monthBack = 0;
+function timePage() {
+  const visits = Object.entries(S.tm[day()] || {}).filter(([, x]) => x >= 30).sort(([a], [b]) => a - b), mo = new Date(); mo.setDate(1); mo.setMonth(mo.getMonth() - monthBack); const days = [...Array(new Date(mo.getFullYear(), mo.getMonth() + 1, 0).getDate()).keys()].map(i => new Date(mo.getFullYear(), mo.getMonth(), i + 1)), v = days.map(d => minOn(iso(d))), sum = v.reduce((a, b) => a + b, 0), act = v.filter(x => x >= 1).length;
+  const clock = t => new Date(+t).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" }), again = f => () => { const y = scrollY; f(); timePage(); scrollTo(0, y); };
+  page(main(h("h1", { style: "font-size:34px" }, "Время занятий"), h("h2", {}, "Сегодня: ", h("span", { "data-today": "1" }, span(minOn(day())))), visits.length ? h("div", { cls: "list" }, visits.map(([t, x]) => h("div", {}, h("b", {}, "с " + clock(t)), h("span", { cls: "r" }, span(x / 60))))) : h("p", { cls: "mut" }, "Время пойдёт, как только вы начнёте заниматься."),
+    h("h2", { style: "margin-top:14px" }, weekBack ? `Неделя с ${fmt(mondayOf(-weekBack))}` : "Эта неделя"), weekBars(-weekBack), h("div", { cls: "row" }, btn("Неделя раньше", again(() => weekBack++), "quiet"), weekBack ? btn("Неделя позже", again(() => weekBack--), "quiet") : ""),
+    h("h2", { style: "margin-top:14px" }, mo.toLocaleDateString("ru", { month: "long", year: "numeric" })), h("p", {}, "Всего за месяц: ", h("b", {}, span(sum)), act ? `, ${plural(act, "день", "дня", "дней")} с занятиями, в среднем ${span(sum / act)} в такой день` : ""),
+    h("div", { cls: "month" }, ["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map(x => h("small", {}, x)), [...Array((days[0].getDay() + 6) % 7)].map(() => h("span", {})), days.map((d, i) => h("div", { cls: (v[i] >= 1 ? "on" : "") + (iso(d) === day() ? " now" : "") }, h("small", {}, d.getDate()), v[i] >= 1 ? Math.round(v[i]) : ""))), h("p", { cls: "small mut" }, "В клетках минуты. Часы идут, пока приложение открыто на экране и вы в нём что-то делаете. Если три минуты ничего не нажимать, счёт встаёт на паузу. Время с разных устройств складывается, если вы заходите через claude.ai."),
+    h("div", { cls: "row" }, btn("Месяц раньше", again(() => monthBack++), "quiet"), monthBack ? btn("Месяц позже", again(() => monthBack--), "quiet") : "")));
+}
+/* одна тема, все её части: откуда угодно можно перейти к словам, тексту или разговору на ту же тему */
+const kin = (i, self) => { const d = DAYS[i], to = [["Фразы", "lesson", d.id], ["Слова", "lesson", d.id + "w"], ["Грамматика", "gram"], ["Текст", "text"], ["Задание C1", "task"], ["Shadowing", "shadow"], ["Вслух", "talk"]].map(([t, k, id]) => { if (k === "lesson") { const j = LESSONS.findIndex(l => l.id === id); return j < 0 ? null : [t, "lesson-" + (j + 1)]; } return [t, `part-${i + 1}-${k}`]; }).filter(x => x && x[1] !== self);
+  return h("section", { cls: "stack", style: "margin-top:18px" }, h("h2", {}, "Та же тема"), h("div", { cls: "row" }, to.map(([t, r]) => btn(t, () => go(r))))); };
+const partList = k => h("div", { cls: "list" }, dayParts(k).map(([d, i]) => h("button", { type: "button", cls: partDone(d, k) ? "udone" : "", on: () => go(`part-${i + 1}-${k}`) }, h("b", {}, { gram: d.g ? d.g.name : "Ошибки и случайные вопросы, часть " + (i > 7 ? 2 : 1), text: d.text.title, task: d.title, talk: d.talk, shadow: d.title }[k]), h("small", {}, { gram: d.g ? d.title : "Повторение по коротким темам", text: d.ru, task: d.task.name, talk: d.ru, shadow: d.ru }[k]), h("span", { cls: "r" }, partDone(d, k) ? "✓ пройдено" : ""))));
+/* ---------- Word formation ---------- */
+const famSets = () => [...LESSONS.filter(l => l.single && famWords(l).length), ...UNITS.filter(u => famWords(u).length > 2)];
+function formation(id) {
+  const sets = famSets(), l = sets.find(x => x.id === id), name = x => x.single ? x.title : x.title;
+  if (!l) return page(main(h("h1", { style: "font-size:34px" }, "Word formation"), h("p", { cls: "mut" }, "Слово и все его части речи с переводом, звуком и ударением. Ниже упражнения на формы."), h("div", { cls: "list" }, sets.map(x => h("button", { type: "button", cls: S.done[x.id + ".fam"] ? "udone" : "", on: () => go("formation-" + x.id) }, h("b", {}, name(x)), h("small", {}, famWords(x).map(w => w.en).join(", ")), h("span", { cls: "r" }, S.done[x.id + ".fam"] ? "✓ пройдено" : "")))),
+    h("h2", { style: "margin-top:14px" }, "В формате экзамена"), h("div", { cls: "list" }, DAYS.map((d, i) => [d, i]).filter(([d]) => d.task.type === "wf").map(([d, i]) => h("button", { type: "button", on: () => go(`part-${i + 1}-task`) }, h("b", {}, d.title), h("small", {}, "Текст с пропусками, слово дано в скобках"), h("span", { cls: "r" }, partDone(d, "task") ? "✓ пройдено" : ""))))));
+  const j = sets.indexOf(l), check = () => { const ws = famWords(l), d = vd((l.sc || l.id) + ".fam"); if (l.rows && !S.done[l.id + ".fam"] && ws.every(w => d["ru." + w.id] !== undefined)) { S.done[l.id + ".fam"] = Date.now(); save(); } };
+  page(main(h("div", {}, h("p", { cls: "mut" }, l.ru), h("h1", { style: "font-size:30px" }, name(l))), famTable(l), ...famDrills(l, check, l.rows ? l.words : null, 1), h("div", { cls: "row" }, sets[j + 1] ? btn("Дальше: " + name(sets[j + 1]), () => go("formation-" + sets[j + 1].id), "go") : "", btn("Все темы", () => go("formation"), "quiet"))));
+}
+/* ---------- Use of English ---------- */
+function uoe() {
+  const T = { mcc: ["Part 1. Multiple-choice cloze", "Выбрать слово, которое подходит по смыслу и сочетается с соседями."], open: ["Part 2. Open cloze", "Вписать по одному слову."], wf: ["Part 3. Word formation", "Поставить данное слово в нужную форму."], kwt: ["Part 4. Key word transformations", "Перефразировать с данным словом, от трёх до шести слов."] };
+  page(main(h("h1", { style: "font-size:34px" }, "Use of English"), h("p", { cls: "mut" }, "Четыре задания экзамена C1 Advanced, тексты короче экзаменационных."), ...Object.entries(T).flatMap(([k, [t, sub]]) => [h("h2", { style: "margin-top:14px" }, t), h("p", { cls: "mut" }, sub), k === "kwt" ? h("div", { cls: "list" }, KWT.map(t => bigRow(t, "kwt-"))) : "", h("div", { cls: "list" }, DAYS.map((d, i) => [d, i]).filter(([d]) => d.task.type === k).map(([d, i]) => h("button", { type: "button", cls: partDone(d, "task") ? "udone" : "", on: () => go(`part-${i + 1}-task`) }, h("b", {}, d.title), h("small", {}, d.ru), h("span", { cls: "r" }, partDone(d, "task") ? "✓ пройдено" : ""))))])));
+}
+function reading() {
+  page(main(h("h1", { style: "font-size:34px" }, "Reading"), h("p", { cls: "mut" }, "Отмечайте незнакомое маркером или карандашом: слово попадёт в ваш список."), h("h2", {}, "Тексты по темам"), partList("text"), h("h2", { style: "margin-top:14px" }, "Ещё тексты"), textList()));
+}
+const textList = () => h("div", { cls: "list" }, WEEKS.map((w, j) => h("button", { type: "button", cls: S.r[j] ? "udone" : "", on: () => go("text-" + (j + 1)) }, h("b", {}, w.title), h("small", {}, w.ru), h("span", { cls: "r" }, S.r[j] ? "✓ прочитан" : ""))));
+const SOON = { prep: ["Prepositions", "Предлоги после глаголов, прилагательных и существительных: темы, упражнения и перевод вслух."], confuse: ["Confusing words", "Пары слов, которые путают: affect и effect, rise и raise, economic и economical."], listening: ["Listening", "Задания в формате C1 Advanced: короткие записи, лекция, интервью и пять говорящих."] };
+const soon = k => page(main(h("h1", { style: "font-size:34px" }, SOON[k][0]), h("p", {}, SOON[k][1]), h("p", { cls: "box" }, "Этот раздел я сейчас готовлю, первые темы появятся здесь.")));
+const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).sort(([a], [b]) => (a.day ?? 99) - (b.day ?? 99)).map(([l, i]) => h("button", { type: "button", cls: lessonDone(l) ? "udone" : "", on: () => go("lesson-" + (i + 1)) }, h("b", {}, l.title + (l.day == null ? "" : l.single ? ": слова" : ": фразы")), h("small", {}, `${l.ru}: ${l.words.slice(0, 4).map(w => w.en).join(", ")}…`), h("span", { cls: "r" }, lessonDone(l) ? "✓ пройдено" : learned(l) ? `выучено ${learned(l)} из ${l.words.length}` : ""))));
 
 /* одна длинная страница: карточки, трекер со всеми словами, ниже упражнения подряд */
 /* ---------- словообразование: семьи слов и три упражнения ---------- */
@@ -451,7 +516,7 @@ function board(l, drills, { onHit } = {}) {
 function lesson(i) {
   const l = LESSONS[i]; if (!l) return home();
   page(main(h("div", {}, h("p", { cls: "mut" }, `${l.single ? "Слова" : "Фразы"}. ${l.ru}`), h("h1", { style: "font-size:26px" }, l.title)), board(l, DR), l.ask && [h("h2", { style: "margin-top:26px" }, "Вопросы для разговора с учениками"), h("ol", { style: "margin:0;padding-inline-start:22px;font-size:17px" }, l.ask.map(x => h("li", { style: "padding-block:5px" }, x))), h("div", {}, btn("Скопировать вопросы", async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(l.ask.map((x, n) => n + 1 + ". " + x).join("\n")); b.textContent = "Скопировано"; } catch (_) { b.textContent = "Не получилось, выделите текст вручную"; } }))],
-    h("div", { cls: "row" }, btn("Поговорить на этих словах", () => { talkSet = { kind: "lesson", i }; go("talk"); }, "tea"), btn("Все наборы", () => go("lessons"), "quiet"))));
+    h("div", { cls: "row" }, btn("Поговорить на этих словах", () => { talkSet = { kind: "lesson", i }; go("speaking"); }, "tea"), btn("Все темы", () => go("words"), "quiet")), l.day != null && kin(Math.floor(l.day), "lesson-" + (i + 1))));
   state.l = i;
 }
 
@@ -472,12 +537,12 @@ function wordCell(w, change) {
 }
 function wordsTab(id) {
   if (id === "learn") return learnPage(); const u = UNITS.find(x => x.id === id); if (u) return unitPage(u);
-  const at = GROUPS[0][2].find(x => !unitDone(x)), need = UWORDS.filter(w => ["new", "learn"].includes(markOf(w.id)));
-  page(main(h("h1", { style: "font-size:34px" }, "Слова"), h("p", { cls: "mut" }, "По 10 слов. Прогоните карточки и отметьте: «Знаю», «Буду учить» или «Новое». Упражнения подстроятся под отметки, а следующие списки я подберу по ним."),
-    h("div", { cls: "row" }, at ? btn(`Начать: ${at.words[0].en}, ${at.words[1].en}…`, () => go("words-" + at.id), "go") : "", need.length ? btn(`Учу сейчас (${need.length})`, () => go("words-learn"), "tea") : ""),
-    h("p", {}, `Ваши отметки: ${tally(UWORDS)}.`), h("div", { cls: "row" }, GROUPS.slice(1).map(([t], j) => btn(t, () => $("#g" + (j + 1)).scrollIntoView(), "quiet"))),
-    ...GROUPS.flatMap(([t, sub, us], j) => [h("h2", { id: "g" + j, style: "margin-top:14px;scroll-margin-top:66px" }, t), h("p", { cls: "mut" }, sub), h("div", { cls: "list" }, us.map((x, i) => { const d = unitDone(x), n = x.words.filter(w => markOf(w.id)).length; return h("button", { type: "button", cls: d ? "udone" : "", on: () => go("words-" + x.id) }, h("b", {}, `${i + 1}. ${x.title.replace("One Plus One: ", "")}`), h("small", {}, x.ru + ": " + x.words.map(w => w.en).join(", ")), h("span", { cls: "r" }, d ? "✓ " + (needOf(x).length ? "пройден" : "знаю все") : n ? `отмечено ${n} из ${x.words.length}` : "")); }))]),
-    h("h2", { style: "margin-top:14px" }, "Ещё слова"), h("div", { cls: "list" }, h("button", { type: "button", on: () => go("lessons") }, h("b", {}, "Слова и фразы уроков"), h("small", {}, "Все наборы программы")), h("button", { type: "button", on: () => go("mine") }, h("b", {}, "Мой список"), h("small", {}, "То, что вы отметили в текстах")))));
+  const ph = id === "phrasal", gs = ph ? [GROUPS[1]] : [GROUPS[0], GROUPS[2]], all = gs.flatMap(g => g[2]), ws = all.flatMap(x => x.words), at = all.find(x => !unitDone(x)), need = UWORDS.filter(w => ["new", "learn"].includes(markOf(w.id))), H = t => h("h2", { style: "margin-top:14px" }, t);
+  const units = ([t, sub, us]) => [H(ph ? "Темы" : t), h("p", { cls: "mut" }, sub), h("div", { cls: "list" }, us.map((x, i) => { const d = unitDone(x), n = x.words.filter(w => markOf(w.id)).length; return h("button", { type: "button", cls: d ? "udone" : "", on: () => go("words-" + x.id) }, h("b", {}, `${i + 1}. ${x.title.replace("One Plus One: ", "")}`), h("small", {}, x.ru + ": " + x.words.map(w => w.en).join(", ")), h("span", { cls: "r" }, d ? "✓ " + (needOf(x).length ? "пройден" : "знаю все") : n ? `отмечено ${n} из ${x.words.length}` : "")); }))];
+  const mixes = DAYS.map((d, i) => [d, i]).filter(([d]) => d.review);
+  page(main(h("h1", { style: "font-size:34px" }, ph ? "Phrasal verbs" : "Vocabulary"), h("p", { cls: "mut" }, "По 10 " + (ph ? "глаголов" : "слов") + ". Прогоните карточки и отметьте: «Знаю», «Буду учить» или «Новое». Потом короткая разминка и 30 предложений вслух."),
+    h("div", { cls: "row" }, at ? btn(`Следующие 10: ${at.words[0].en}, ${at.words[1].en}…`, () => go("words-" + at.id), "go") : "", need.length ? btn(`Учу сейчас (${need.length})`, () => go("words-learn"), "tea") : "", ph ? "" : btn("Мой список", () => go("mine"))),
+    h("p", {}, `Ваши отметки: ${tally(ws)}.`), ...units(gs[0]), ...(ph ? [] : [H("Фразы и слова по темам"), h("p", { cls: "mut" }, "У каждой темы есть свой текст, грамматика и разговор."), lessonList(), ...units(gs[1]), H("Вперемешку"), h("div", { cls: "list" }, mixes.map(([d, i], j) => h("button", { type: "button", cls: partDone(d, "words") ? "udone" : "", on: () => go(`part-${i + 1}-words`) }, h("b", {}, `Смешанное повторение ${j + 1}`), h("small", {}, "20 заданий на фразы и слова " + (j ? "второй" : "первой") + " шестёрки тем"), h("span", { cls: "r" }, partDone(d, "words") ? "✓ пройдено" : ""))))])));
 }
 function section(n, t, how, ws, run, sc, k, after) {
   const host = h("div", {}), foot = h("div", { cls: "row" }), mark = h("small", { cls: "good" });
@@ -515,7 +580,7 @@ function unitPage(u) {
       SOLO ? "" : section(++no, "Своё предложение", "По желанию: напишите или продиктуйте предложение с этим словом, Claude поправит.", ws, runKind("own", u.words, u.sc), u.sc, "own")); };
   const deal = () => runCards(cards, u.words, "en", [["Новое", "new"], ["Буду учить", "learn"], ["Знаю", "know", "go"]], (w, v) => { setMark(w.id, v); setV(u.sc, "cards." + w.id, 1); cells[u.words.indexOf(w)].redraw(); status(); return true; }, () => { status(); draw(); cards.replaceChildren(h("div", { cls: "box stack" }, h("p", {}, `Карточки пройдены: ${tally(u.words)}.`), h("div", { cls: "row" }, next && !needOf(u).length ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Ещё круг", () => { redo(u.sc, "cards"); deal(); })))); }, u.sc);
   page(main(h("div", {}, h("p", { cls: "mut" }, u.ru), h("h1", { style: "font-size:30px" }, u.title)), chip, cards, h("section", { cls: "drill" }, h("h2", {}, "Все слова блока"), info, h("div", { cls: "words" }, cells)), u.story ? storyRead(u) : "", famWords(u).length ? famTable(u) : "", work,
-    h("div", { cls: "row" }, next ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("talk"); }, "tea"), btn("Все блоки", () => go("words"), "quiet"))));
+    h("div", { cls: "row" }, next ? btn("Следующий блок", () => go("words-" + next.id), "go") : "", btn("Поговорить на этих словах", () => { talkSet = { kind: "unit", i }; go("speaking"); }, "tea"), btn("Все блоки", () => go(u.story ? "phrasal" : "words"), "quiet"))));
   status(); draw(); deal();
 }
 function learnPage() {
@@ -536,13 +601,13 @@ function mine() {
       const edit = () => { const a = h("input", { cls: "txt", id: "e" + ++uid, value: S.x[w.id].en, "aria-label": "По-английски" }), b = h("input", { cls: "txt", id: "e" + ++uid, value: S.x[w.id].ru, "aria-label": "Перевод", placeholder: "Перевод" }); cell.replaceChildren(h("div", { cls: "stack" }, a, b, btn("Сохранить", () => { S.x[w.id] = { ...S.x[w.id], en: a.value.trim() || S.x[w.id].en, ru: b.value.trim(), t: Date.now() }; save(); view(); }, "go"))); };
       view(); return cell; })),
     ready.length > 3 && one("1. Пары", HOW.match, host => runMatch(host, first, () => {})), ready.length > 3 && one("2. С русского", HOW.ruen, host => runList(host, first, ready, "ruen", () => {})),
-    h("div", {}, btn("К текстам", () => go("texts"), ws.length ? "quiet" : "go"))));
+    h("div", {}, btn("К текстам", () => go("reading"), ws.length ? "quiet" : "go"))));
 }
 
 function review() {
   const list = shuffle(due()).slice(0, 20), host = h("div", {}), all = deck();
   page(main(h("h1", { style: "font-size:34px" }, "Повторение"), host));
-  const info = () => host.replaceChildren(h("div", { cls: "stack" }, h("p", {}, all.length ? "На сегодня всё повторено. Слова вернутся сами: через день, три, неделю и дальше." : "Здесь появятся слова после первых карточек урока."), h("div", { cls: "row" }, all.length ? btn("Погонять ещё", () => play(shuffle(all).slice(0, 12), true), "go") : btn("К уроку", () => go("day-" + (Math.max(0, curDay()) + 1)), "go")),
+  const info = () => host.replaceChildren(h("div", { cls: "stack" }, h("p", {}, all.length ? "На сегодня всё повторено. Слова вернутся сами: через день, три, неделю и дальше." : "Здесь появятся слова после первых карточек."), h("div", { cls: "row" }, all.length ? btn("Погонять ещё", () => play(shuffle(all).slice(0, 12), true), "go") : btn("К словам", () => go("words"), "go")),
     all.length > 0 && h("div", { cls: "words" }, all.map(w => h("div", {}, h("div", { cls: "en" }, w.en), h("small", {}, w.ru), S.x[w.id] && btn("Убрать", e => { S.x[w.id] = { ...S.x[w.id], off: 1, t: Date.now() }; save(); e.currentTarget.parentNode.remove(); }, "quiet small"))))));
   const play = (ws, free) => recall(host, ws, free, info);
   list.length ? play(list) : info();
@@ -553,15 +618,15 @@ function grammar(key) {
   const g = GRAMMAR[key]; if (!g) return grammar(); let n = 0, ok = 0; const end = h("div", { cls: "stack" });
   const items = g.items.map(it => rewrite(it, g.name, good => { if (good) ok++; if (++n === 6) fin(); }));
   function fin() { S.g[key] = { ok: Math.max(ok, S.g[key]?.ok || 0), t: Date.now() }; save(); const ta = h("textarea", { id: "gown", rows: 3, "aria-label": "Своё предложение" }), out = h("div", {});
-    end.replaceChildren(h("h2", {}, `${ok} из 6`), h("p", {}, "Теперь своё предложение с этой конструкцией, про себя."), ta, h("div", { cls: "row" }, btn("Проверить с Claude", () => ta.value.trim() && checkSentence(ta.value, "", `Write a personal sentence using this structure: ${g.name}`, out), "go"), micFor(ta), btn("Все темы", () => go("grammar"), "quiet")), out); }
+    end.replaceChildren(h("h2", {}, `${ok} из 6`), h("p", {}, "Теперь своё предложение с этой конструкцией, про себя."), ta, h("div", { cls: "row" }, btn("Проверить с Claude", () => ta.value.trim() && checkSentence(ta.value, "", `Write a personal sentence using this structure: ${g.name}`, out), "go"), micFor(ta), btn("Все темы", () => go("gram"), "quiet")), out); }
   page(main(h("h1", { style: "font-size:34px" }, g.name), h("p", { cls: "box" }, g.rule), h("p", { cls: "mut" }, key === "fix" ? "Напишите предложение целиком." : "Напишите предложение целиком, начиная с данных слов."), ...items, end));
 }
 
 function texts(i) {
-  if (i == null) return page(main(h("h1", { style: "font-size:34px" }, "Тексты"), h("p", { cls: "mut" }, "По 220–260 слов, 3–5 минут на чтение. Отмечайте то, что нравится, маркером или карандашом."), h("div", { cls: "list" }, WEEKS.map((w, j) => h("button", { type: "button", on: () => go("text-" + (j + 1)) }, h("b", {}, w.title), h("small", {}, w.ru), h("span", { cls: "r" }, S.r[j] ? "прочитан" : ""))))));
+  if (i == null) return reading();
   const w = WEEKS[i]; if (!w) return texts(); const box = h("div", { cls: "stack" });
   readText(box, { ...w, key: "t" + i }, true, () => { S.r[i] = Date.now(); save(); });
-  page(main(h("p", { cls: "mut" }, w.ru), box, h("div", { cls: "row" }, btn("Обсудить с Claude", () => { talkSet = { kind: "text", i }; go("talk"); }, "tea"), btn("Все тексты", () => go("texts"), "quiet"))));
+  page(main(h("p", { cls: "mut" }, w.ru), box, h("div", { cls: "row" }, btn("Обсудить с Claude", () => { talkSet = { kind: "text", i }; go("speaking"); }, "tea"), btn("Все тексты", () => go("reading"), "quiet"))));
 }
 /* Текст как на бумаге. Инструменты: «Читать» (нажатие на слово), карандаш, маркер, ластик.
    Маркер и подчёркивание привязаны к словам и потому переживают другой размер экрана; рисунок от руки привязан к ближайшему слову.
@@ -658,14 +723,15 @@ function scene(t) {
   return { name: t.own, ph: [], brief: `The learner chose this topic: ${JSON.stringify(t.own)}` };
 }
 function talk() {
-  if (SOLO) { talkSet = null; const c = curDay(), d = DAYS[c < 0 ? DAYS.length - 1 : c]; return page(main(h("h1", { style: "font-size:34px" }, "Разговор"), h("p", {}, "Живой разговор с Claude работает в версии приложения на claude.ai: там он отвечает вслух и собирает разбор ошибок."), h("div", {}, h("a", { cls: "btn tea", href: APP_URL, target: "_blank", rel: "noopener" }, "Открыть разговор с Claude")), h("h2", { style: "margin-top:14px" }, "Монолог на 2 минуты"), h("div", { cls: "list" }, [d.talk, ...WEEKS.slice(1).map(w => w.q)].map(q => h("button", { type: "button", on: () => mono({ q, words: (WEEKS.find(w => w.q === q) || { words: d.words.map(w => [w[1]]) }).words }) }, h("b", {}, q)))))); }
+  if (SOLO) { talkSet = null; const d = DAYS[0]; return page(main(h("h1", { style: "font-size:34px" }, "Speaking"), h("p", {}, "Живой разговор с Claude работает в версии приложения на claude.ai: там он отвечает вслух и собирает разбор ошибок."), h("div", {}, h("a", { cls: "btn tea", href: APP_URL, target: "_blank", rel: "noopener" }, "Открыть разговор с Claude")), h("h2", { style: "margin-top:14px" }, "Монолог по теме слов"), partList("talk"), h("h2", { style: "margin-top:14px" }, "Shadowing"), partList("shadow"), h("h2", { style: "margin-top:14px" }, "Монолог на 2 минуты"), h("div", { cls: "list" }, [...WEEKS.slice(1).map(w => w.q)].map(q => h("button", { type: "button", on: () => mono({ q, words: (WEEKS.find(w => w.q === q) || { words: d.words.map(w => [w[1]]) }).words }) }, h("b", {}, q)))))); }
   if (talkSet) { const t = talkSet; talkSet = null; return converse(scene(t)); }
   const own = h("input", { cls: "txt", id: "topic", placeholder: "Своя тема, можно по-русски" }), pick = t => converse(scene(t));
-  page(main(h("h1", { style: "font-size:34px" }, "О чём поговорим?"), h("p", { cls: "mut" }, "Claude отвечает вслух и спрашивает дальше. Ошибки он не перебивает, а собирает в разбор."),
+  page(main(h("h1", { style: "font-size:34px" }, "Speaking"), h("p", { cls: "mut" }, "Claude отвечает вслух и спрашивает дальше. Ошибки он не перебивает, а собирает в разбор."),
     h("div", { cls: "row", style: "flex-wrap:nowrap" }, own, btn("Начать", () => own.value.trim() && pick({ own: own.value.trim() }), "tea")),
-    h("h2", {}, "На словах урока"), h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).filter(([l]) => l.day == null || l.day <= Math.max(0, curDay()) || curDay() < 0).map(([l, i]) => h("button", { type: "button", on: () => pick({ kind: "lesson", i }) }, h("b", {}, l.title + (l.single ? ": слова" : "")), h("small", {}, l.words.slice(0, 3).map(w => w.en).join(", ") + "…")))),
-    h("h2", {}, "Ситуации и темы"), h("div", { cls: "list" }, TOPICS.map(([t, s], i) => h("button", { type: "button", on: () => pick({ kind: "topic", i }) }, h("b", {}, t), h("small", {}, s)))),
-    h("h2", {}, "Монолог на 2 минуты"), h("p", { cls: "mut" }, "Один вопрос, без подготовки. Потом разбор и второй дубль."), h("div", { cls: "list" }, WEEKS.slice(1).map(w => h("button", { type: "button", on: () => mono(w) }, h("b", {}, w.q)))),
+    h("h2", {}, "Монолог по теме слов"), h("p", { cls: "mut" }, "Вопрос на две минуты и выражения темы, которые нужно вставить."), partList("talk"),
+    h("h2", {}, "Разговор на ваших словах"), h("p", { cls: "mut" }, "Claude строит беседу так, чтобы слова блока пригодились."), h("div", { cls: "scrolly" }, h("div", { cls: "list" }, [...UNITS.map((l, i) => [l, "unit", i]), ...LESSONS.map((l, i) => [l, "lesson", i])].map(([l, kind, i]) => h("button", { type: "button", on: () => pick({ kind, i }) }, h("b", {}, l.title + (l.single ? ": слова" : "")), h("small", {}, l.words.slice(0, 4).map(w => w.en).join(", ") + "…"))))),
+    h("h2", {}, "Большие темы и ситуации"), h("div", { cls: "list" }, TOPICS.map(([t, s], i) => h("button", { type: "button", on: () => pick({ kind: "topic", i }) }, h("b", {}, t), h("small", {}, s)))),
+    h("h2", {}, "Монолог на 2 минуты"), h("p", { cls: "mut" }, "Один вопрос, без подготовки. Потом разбор и второй дубль."), h("div", { cls: "list" }, WEEKS.slice(1).map(w => h("button", { type: "button", on: () => mono(w) }, h("b", {}, w.q)))), h("h2", {}, "Shadowing"), h("p", { cls: "mut" }, "Повторять за голосом: предложения с фразами темы и текст."), partList("shadow"),
     S.talks.length > 0 && [h("h2", {}, "Прошлые разборы"), h("div", {}, S.talks.slice(-5).reverse().map(t => h("details", {}, h("summary", { style: "padding:10px 0;cursor:pointer" }, new Date(t.t).toLocaleDateString("ru") + ". " + t.name), fixes(t))))]));
 }
 const fixes = r => h("div", { cls: "stack" }, r.good && h("p", { cls: "good" }, r.good), h("div", {}, (r.fixes || []).map(f => h("div", { cls: "fix" }, h("s", {}, f.said), h("b", {}, f.better), h("span", { cls: "small" }, f.why), h("div", { cls: "row" }, adder(f.better, "Как сказать точнее: «" + f.said + "»", f.why), ear(f.better))))), (r.used || []).length > 0 && h("p", {}, "Прозвучали выражения: " + r.used.join(", ")), r.next && h("p", { cls: "box" }, "На следующий раз: " + r.next));
@@ -702,13 +768,7 @@ function mono(w) { chat = null; page(main(h("h1", { style: "font-size:34px" }, w
 const PARTS = [["warm", "Разминка", 3], ["words", "Фразы", 14], ["vocab", "Слова", 22], ["gram", "Грамматика", 7], ["text", "Текст", 5], ["shadow", "Shadowing", 8], ["task", "Задание C1", 4], ["talk", "Вслух", 2]];
 const AGAIN = ["sit", "def", "ruen", "tr", "tr", "pick"];           // чем проверяем вчерашнее
 const dayDone = d => S.done[d.id + ".day"], partDone = (d, k) => (k === "words" || k === "vocab") && !d.review ? DAYDR.every(([x]) => S.done[d.id + (k === "vocab" ? "w." : ".") + x]) && (k === "words" || !!S.done[d.id + "w.fam"] || DAYDR.every(([x]) => S.done[d.id + "w." + x] < FAM_SINCE)) : S.done[d.id + ".p." + k];
-const isToday = t => { if (!t) return false; const a = new Date(t), b = new Date(); return a.toDateString() === b.toDateString(); };
-const curDay = () => DAYS.findIndex(d => !dayDone(d));
-const doneToday = () => DAYS.some(d => isToday(dayDone(d)));
 const fmt = d => d.toLocaleDateString("ru", { day: "numeric", month: "long" });
-/* дата сдвигается вместе с человеком: первый непройденный урок всегда сегодня (или завтра, если сегодня уже занимались) */
-function when(i) { const d = DAYS[i], c = curDay(); if (d && dayDone(d)) return fmt(new Date(dayDone(d))); const x = new Date(); x.setDate(x.getDate() + (doneToday() ? 1 : 0) + i - (c < 0 ? DAYS.length : c)); return fmt(x); }
-const gapOf = t => { const r = S.g._test?.r?.[t]; return r != null && r < 2; };
 const parts = d => PARTS.filter(([k]) => (k !== "warm" || d.id !== "d1" || partDone(d, k)) && (k !== "vocab" || !d.review)).map(p => d.review && p[0] === "words" ? ["words", "Слова недели", 12] : p);
 const wordsOf = ids => LESSONS.filter(l => ids.includes(l.id) || l.single && ids.includes(l.id.slice(0, -1))).flatMap(l => l.words);
 
@@ -741,9 +801,9 @@ function runGram(host, d, end) {
     items = shuffle([...shuffle(pool.filter(x => x[3])), ...shuffle(pool.filter(x => !x[3]))].slice(0, 10)); }
   const sc = d.id + ".gram", kid = (key, gg) => gg.t + "." + key;
   if (!g) { const old = vd(sc)["#items"]?.map(([t, key]) => { const x = DAYS.find(x => x.g?.t === t); return x && [key, (key[0] === "m" ? x.g.mc : x.g.tr)[key.slice(1)], x.g]; }); if (old?.length && old.every(Boolean)) items = old; else setV(sc, "#items", items.map(x => [x[2].t, x[0]])); }
-  const count = (key, v) => { if (v) ok++; else bad.push(key); if (++n < items.length) return; S.g[d.id] = { ok, n, bad: g ? bad : [], t: Date.now() }; save(); score(foot, ok, items.length, bad.length && g ? "Ошибки вернутся в день закрепления." : ""); end(foot); };
+  const count = (key, v) => { if (v) ok++; else bad.push(key); if (++n < items.length) return; S.g[d.id] = { ok, n, bad: g ? bad : [], t: Date.now() }; save(); score(foot, ok, items.length, bad.length && g ? "Ошибки соберутся в разделе «Ошибки и случайные вопросы»." : ""); end(foot); };
   const done = (key, gg) => v => { setV(sc, kid(key, gg), v ? 1 : 0); count(key, v); };
-  host.replaceChildren(...(g ? [h("h2", {}, g.name), h("p", {}, g.intro), h("div", { cls: "rules" }, g.pts.map(([t, x, ex]) => h("section", {}, h("h3", {}, t), h("p", {}, x), ex.map(e => h("p", { cls: "ex" }, e))))), h("p", { cls: "box" }, h("b", {}, "Осторожно. "), g.trap), h("h2", { style: "margin-top:12px" }, "Проверим")] : [h("p", { cls: "mut" }, "Сначала то, где были ошибки, потом случайные вопросы недели.")]),
+  host.replaceChildren(...(g ? [h("h2", {}, g.name), h("p", {}, g.intro), h("div", { cls: "rules" }, g.pts.map(([t, x, ex]) => h("section", {}, h("h3", {}, t), h("p", {}, x), ex.map(e => h("p", { cls: "ex" }, e))))), h("p", { cls: "box" }, h("b", {}, "Осторожно. "), g.trap), h("h2", { style: "margin-top:12px" }, "Проверим")] : [h("p", { cls: "mut" }, "Сначала то, где были ошибки, потом случайные вопросы.")]),
     ...items.map(([key, m, gg]) => { const o = vd(sc)[kid(key, gg)], q = o !== undefined ? shown(key[0] === "m" ? ["c", ...m] : ["r", ...m], o) : key[0] === "m" ? mcq(m, done(key, gg)) : rewrite(m, gg.name, done(key, gg)); q.dataset.k = sc + "|" + kid(key, gg); return q; }), foot);
   for (const [key, , gg] of items) { const o = vd(sc)[kid(key, gg)]; if (o !== undefined) count(key, o); }
 }
@@ -846,15 +906,15 @@ function runTalk(host, d, end) {
     h("div", { cls: "opts" }, ws.map(w => btn(w.en, e => { const b = e.currentTarget; used.has(w.id) ? used.delete(w.id) : used.add(w.id); b.classList.toggle("ok", used.has(w.id)); cnt.textContent = used.size ? "Прозвучало: " + used.size + (used.size > 2 ? ". Отлично." : "") : "Отмечайте выражения, которые прозвучали. Хватит трёх."; }))), h("div", {}, speech(sc)), foot);
 }
 
-function dayPage(i, at) {
+function dayPage(i, at, only) {
   const d = DAYS[i]; if (!d) return program();
-  const l = LESSONS.find(x => x.id === d.id), list = parts(d); let cur = at ?? list.findIndex(([k]) => !partDone(d, k)); if (cur < 0) cur = 0;
-  const steps = h("div", { cls: "steps", role: "group", "aria-label": "Части урока" }), host = h("div", { cls: "stack" });
-  const nav = () => { steps.replaceChildren(...list.map(([k, t, m], j) => btn(partDone(d, k) ? `✓ ${t}` : `${t}, ${m} мин`, () => open(j), partDone(d, k) ? "done" : "", j === cur ? { "aria-current": "step" } : {}))); const c = steps.children[cur]; if (c) steps.scrollLeft = c.offsetLeft - steps.offsetLeft - 60; };
+  const l = LESSONS.find(x => x.id === d.id), list = only ? [[only, "", 0]] : parts(d); let cur = at ?? list.findIndex(([k]) => !partDone(d, k)); if (cur < 0) cur = 0;
+  const steps = h("div", { cls: "steps", role: "group", "aria-label": "Части урока" }), host = h("div", { cls: "stack" }), chip = h("div", {});
+  const nav = () => { if (only) { chip.replaceChildren(partDone(d, only) ? h("span", { cls: "chip on" }, "✓ Пройдено") : ""); return bar.children.length && forward(); } steps.replaceChildren(...list.map(([k, t, m], j) => btn(partDone(d, k) ? `✓ ${t}` : `${t}, ${m} мин`, () => open(j), partDone(d, k) ? "done" : "", j === cur ? { "aria-current": "step" } : {}))); const c = steps.children[cur]; if (c) steps.scrollLeft = c.offsetLeft - steps.offsetLeft - 60; };
   const complete = k => { if (!partDone(d, k)) { S.done[d.id + ".p." + k] = Date.now(); save(); } nav(); };
   /* кнопка вперёд всегда стоит в самом низу страницы */
   const bar = h("div", { cls: "row", style: "margin-top:14px;padding-top:18px;border-top:1px solid var(--line)" });
-  const forward = () => { const j = cur + 1, k = list[cur][0], on = () => { if (k === "talk") complete(k); j < list.length ? open(j) : finish(); }; bar.replaceChildren(btn(j < list.length ? "Дальше: " + list[j][1].toLowerCase() : "Закончить урок", on, j < list.length ? "go" : "tea")); };
+  const forward = () => { if (only) { const all = dayParts(only).filter(([x]) => only !== "words" || x.review), nx = all[all.findIndex(([x]) => x === d) + 1], sec = secOf(`part-1-${only}`)[0]; return bar.replaceChildren(only === "talk" && !partDone(d, only) ? btn("Готово", () => complete("talk"), "go") : "", nx ? btn("Следующая тема", () => go(`part-${nx[1] + 1}-${only}`), only === "talk" ? "" : "go") : "", btn("Все темы", () => go(sec), "quiet")); } const j = cur + 1, k = list[cur][0], on = () => { if (k === "talk") complete(k); j < list.length ? open(j) : finish(); }; bar.replaceChildren(btn(j < list.length ? "Дальше: " + list[j][1].toLowerCase() : "Закончить урок", on, j < list.length ? "go" : "tea")); };
   function finish() { if (!dayDone(d)) { S.done[d.id + ".day"] = Date.now(); save(); } const g = S.g[d.id], t = S.g[d.id + "t"], tr = S.g[d.id + "x"], miss = list.filter(([k]) => !partDone(d, k)), row = (a, b) => h("div", {}, h("b", {}, a), h("span", { cls: "r" }, b));
     page(main(h("h1", {}, `Урок ${i + 1} пройден`), miss.length > 0 && h("p", { cls: "mut" }, "Не доделано: " + miss.map(x => x[1].toLowerCase()).join(", ") + ". К ним можно вернуться."), h("div", { cls: "list" }, l && row("Новые фразы и слова", "20"), g && row("Грамматика", `${g.ok} из ${g.n}`), tr && row("Понимание текста", `${tr.ok} из ${tr.n}`), t && row("Задание C1", `${t.ok} из ${t.n}`)),
       l && h("p", {}, "Завтра в разминке часть этих фраз и слов вернётся."), h("div", { cls: "row" }, DAYS[i + 1] ? btn("Взять следующий урок сейчас", () => go("day-" + (i + 2)), "go") : null, btn("На старт", () => go("home")), miss.length > 0 && btn("Вернуться к уроку", () => go("day-" + (i + 1)), "quiet")))); }
@@ -865,7 +925,7 @@ function dayPage(i, at) {
       host.replaceChildren(h("p", { cls: "mut" }, items.length ? "Вчерашние выражения в новых упражнениях." : wait ? "" : "Сегодня повторять нечего."), box, old.length ? h("h2", {}, "Карточки на сегодня") : "", deckBox, foot);
       if (items.length) runMix(box, items, ws, fin, d.id + ".warm"); if (old.length) recall(deckBox, old, false, () => { deckBox.replaceChildren(h("p", { cls: "box" }, "Размялись.")); fin(); }); if (!wait) complete("warm"); },
     words(foot) { const box = h("div", {}), top = h("div", {}); host.replaceChildren(top, box, foot);
-      if (d.review) { const ws = wordsOf(d.review), items = shuffle(cases(ws, 20)); top.append(h("p", { cls: "mut" }, "Фразы и слова недели вперемешку, сначала те, где были ошибки.")); return runMix(box, items, ws, miss => { score(foot, items.length - miss.length, items.length); complete("words", foot); }, d.id + ".mix"); }
+      if (d.review) { const ws = wordsOf(d.review), items = shuffle(cases(ws, 20)); top.append(h("p", { cls: "mut" }, "Фразы и слова вперемешку, сначала те, где были ошибки.")); return runMix(box, items, ws, miss => { score(foot, items.length - miss.length, items.length); complete("words", foot); }, d.id + ".mix"); }
       drills("words", l); },
     vocab(foot) { drills("vocab", LESSONS.find(x => x.id === d.id + "w")); },
     gram(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runGram(box, d, () => complete("gram", foot)); },
@@ -874,14 +934,7 @@ function dayPage(i, at) {
     task(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runTask(box, d, () => complete("task", foot)); },
     talk(foot) { const box = h("div", { cls: "stack" }); host.replaceChildren(box, foot); runTalk(box, d, () => complete("talk", foot)); } };
   function open(j) { cur = j; quietNow(); if (rec) rec.stop(); if (mic) { dict?.stop().catch(() => {}); mic = null; } nav(); forward(); show[list[j][0]](h("div", { cls: "stack" })); state.d = j; if (scrollY > 120) scrollTo(0, 0); }
-  page(main(h("div", {}, h("p", { cls: "mut" }, `Урок ${i + 1}. ${d.ru}`), h("h1", { style: "font-size:28px" }, d.title)), steps, host, bar)); state.l = i; open(cur);
-}
-
-function program() {
-  const c = curDay(), item = (d, i) => h("button", { type: "button", on: () => go("day-" + (i + 1)), cls: i === c ? "now" : "" }, h("b", {}, `${i + 1}. ${d.title}`), h("small", {}, d.ru + ". " + (d.g ? d.g.name.split(":")[0] : "Слова и грамматика недели") + (d.g && gapOf(d.g.t) && !dayDone(d) ? " · ваш пробел" : "")), h("span", { cls: "r" }, dayDone(d) ? (parts(d).some(([k]) => k === "vocab" && !partDone(d, k)) ? "есть новые слова" : "пройден") : when(i)));
-  page(main(h("h1", { style: "font-size:34px" }, "Программа"), h("p", { cls: "mut" }, "В каждом уроке 10 фраз и 10 слов: короткая разминка и 30 предложений вслух на каждый набор. Урок можно делить на части. Если день пропал, программа просто сдвинется: догонять ничего не нужно."),
-    h("h2", {}, "Неделя 1"), h("div", { cls: "list" }, DAYS.slice(0, 7).map(item)), h("h2", { style: "margin-top:14px" }, "Неделя 2"), h("div", { cls: "list" }, DAYS.slice(7).map((d, i) => item(d, i + 7))),
-    h("h2", { style: "margin-top:14px" }, "Недели 3 и 4"), h("p", { cls: "mut" }, "Темы намечены, сами уроки появятся позже, с учётом ваших ошибок."), h("div", { cls: "list" }, PLAN_NEXT.map(([t, g], i) => h("div", {}, h("b", {}, `${i + 15}. ${t}`), h("small", {}, g), h("span", { cls: "r" }, when(i + 14)))))));
+  page(main(h("div", {}, h("p", { cls: "mut" }, only ? d.ru : `Урок ${i + 1}. ${d.ru}`), h("h1", { style: "font-size:28px" }, d.title)), only ? chip : steps, host, bar, only && !d.review ? kin(i, `part-${i + 1}-${only}`) : "")); state.l = i; open(cur);
 }
 
 function test() {
@@ -892,16 +945,16 @@ function test() {
       const over = v => { n++; if (v) { ok++; r[t]++; } g.textContent = right; out.textContent = why; upd(); };
       const idk = btn("Не знаю", () => { [...box.querySelectorAll("button")].forEach(b => { b.disabled = true; if (b.textContent === right) b.classList.add("ok"); }); idk.hidden = true; over(false); }, "quiet");
       box.append(choice(o.split("|").map(x => x.replace(/^\*/, "")), right, over, () => idk.hidden = true)); return h("div", { cls: "q" }, h("p", {}, h("span", { cls: "mut" }, i + 1 + ". "), a, g, b), box, h("div", {}, idk), out); }), foot); foot.append(btn("Результат", result, "go"), left); upd(); };
-  const T = S.g._test; if (!T) return page(main(h("h1", { style: "font-size:34px" }, "Найти пробелы"), h("p", {}, "30 вопросов, около 10 минут. По два на каждую грамматическую тему программы и шесть на словарь. Если не уверены, нажимайте «Не знаю»: угаданный ответ спрячет пробел."), h("p", { cls: "mut" }, "Это не оценка уровня, а карта тем. Тест можно пройти в любой день или пропустить."), h("div", { cls: "row" }, btn("Начать", start, "go"), btn("Позже", () => go("home"), "quiet"))));
-  const row = t => { const i = DAYS.findIndex(d => d.g?.t === t), m = t === "lex" ? 6 : 2; return h(i < 0 ? "div" : "button", i < 0 ? {} : { type: "button", on: () => go("day-" + (i + 1)) }, h("b", {}, TEST_NAMES[t]), h("small", {}, i < 0 ? "Растёт в каждом уроке" : "Урок " + (i + 1)), h("span", { cls: "r" }, `${T.r[t] || 0} из ${m}`)); }, keys = Object.keys(TEST_NAMES), weak = keys.filter(t => (T.r[t] || 0) < (t === "lex" ? 5 : 2)).sort((a, b) => (T.r[a] || 0) - (T.r[b] || 0)), fine = keys.filter(t => !weak.includes(t));
-  page(main(h("h1", { style: "font-size:34px" }, `${T.ok} из ${T.n}`), h("p", { cls: "mut" }, "По два вопроса на тему дают подсказку, а не приговор. Темы с пробелами отмечены в программе."), weak.length > 0 && [h("h2", {}, "Сюда стоит вложиться"), h("div", { cls: "list" }, weak.map(row))], fine.length > 0 && [h("h2", {}, "Держится"), h("div", { cls: "list" }, fine.map(row))], h("div", { cls: "row" }, btn("К программе", () => go("plan"), "go"), btn("Пройти заново", start, "quiet"))));
+  const T = S.g._test; if (!T) return page(main(h("h1", { style: "font-size:34px" }, "Найти пробелы"), h("p", {}, "30 вопросов, около 10 минут. По два на каждую короткую тему грамматики и шесть на словарь. Если не уверены, нажимайте «Не знаю»: угаданный ответ спрячет пробел."), h("p", { cls: "mut" }, "Это не оценка уровня, а карта тем. Тест можно пройти в любой момент или пропустить."), h("div", { cls: "row" }, btn("Начать", start, "go"), btn("Позже", () => go("home"), "quiet"))));
+  const row = t => { const i = DAYS.findIndex(d => d.g?.t === t), m = t === "lex" ? 6 : 2; return h(i < 0 ? "div" : "button", i < 0 ? {} : { type: "button", on: () => go(`part-${i + 1}-gram`) }, h("b", {}, TEST_NAMES[t]), h("small", {}, i < 0 ? "Раздел Vocabulary" : DAYS[i].title), h("span", { cls: "r" }, `${T.r[t] || 0} из ${m}`)); }, keys = Object.keys(TEST_NAMES), weak = keys.filter(t => (T.r[t] || 0) < (t === "lex" ? 5 : 2)).sort((a, b) => (T.r[a] || 0) - (T.r[b] || 0)), fine = keys.filter(t => !weak.includes(t));
+  page(main(h("h1", { style: "font-size:34px" }, `${T.ok} из ${T.n}`), h("p", { cls: "mut" }, "По два вопроса на тему дают подсказку, а не приговор. Нажмите на тему, чтобы её открыть."), weak.length > 0 && [h("h2", {}, "Сюда стоит вложиться"), h("div", { cls: "list" }, weak.map(row))], fine.length > 0 && [h("h2", {}, "Держится"), h("div", { cls: "list" }, fine.map(row))], h("div", { cls: "row" }, btn("К грамматике", () => go("gram"), "go"), btn("Пройти заново", start, "quiet"))));
 }
 
 function more() {
   const out = h("div", { cls: "stack" });
   const give = async () => { const s = JSON.stringify(S), ta = h("textarea", { rows: 3, readOnly: true, value: s, "aria-label": "Код прогресса" }); out.replaceChildren(ta); try { await navigator.clipboard.writeText(s); out.prepend(h("p", { cls: "good" }, "Код скопирован. На другом устройстве нажмите «Вставить прогресс».")); } catch (e) { ta.select(); out.prepend(h("p", {}, "Скопируйте этот код целиком.")); } };
   const take = () => { const ta = h("textarea", { id: "imp", rows: 3, "aria-label": "Код прогресса" }), msg = h("p", { cls: "note" }); out.replaceChildren(h("p", {}, "Вставьте код с другого устройства. Ваш прогресс здесь не пропадёт, записи объединятся."), ta, h("div", {}, btn("Объединить", () => { try { const x = JSON.parse(ta.value), o = v => v && typeof v === "object" && !Array.isArray(v); if (!o(x) || !o(x.w) || !o(x.done)) throw 0; S = merge(S, { ...blank(), ...x }); save(); msg.className = "note good"; msg.textContent = "Готово, прогресс объединён."; } catch (e) { msg.className = "note err"; msg.textContent = "Код не подошёл. Скопируйте его целиком."; } }, "go")), msg); };
-  page(main(h("h1", { style: "font-size:34px" }, "Ещё"), h("div", { cls: "list" }, [["lessons", "Слова и фразы уроков", "Все наборы, трекер, упражнения и перевод вслух"], ["mine", "Мой список", myWords().length ? plural(myWords().length, "слово или выражение", "слова и выражения", "слов и выражений") + " из текстов и разборов" : "Слова, которые вы отметите в текстах"], ["review", "Повторение", plural(due().length, "выражение ждёт", "выражения ждут", "выражений ждут") + " сегодня"], ["texts", "Тексты", "13 коротких текстов с выражениями"], ["test", "Найти пробелы", S.g._test ? `Последний результат: ${S.g._test.ok} из ${S.g._test.n}` : "30 вопросов по темам программы"]].map(([r, t, s]) => h("button", { type: "button", on: () => go(r) }, h("b", {}, t), h("small", {}, s)))),
+  page(main(h("h1", { style: "font-size:34px" }, "Ещё"), h("div", { cls: "list" }, [["mine", "Мой список", myWords().length ? plural(myWords().length, "слово или выражение", "слова и выражения", "слов и выражений") + " из текстов и разборов" : "Слова, которые вы отметите в текстах"], ["review", "Повторение", plural(due().length, "выражение ждёт", "выражения ждут", "выражений ждут") + " сегодня"], ["time", "Время занятий", "По дням, неделям и месяцам"], ["test", "Найти пробелы", S.g._test ? `Последний результат: ${S.g._test.ok} из ${S.g._test.n}` : "30 вопросов по темам"]].map(([r, t, s]) => h("button", { type: "button", on: () => go(r) }, h("b", {}, t), h("small", {}, s)))),
     h("h2", { style: "margin-top:14px" }, "Телефон и планшет"), h("p", {}, SOLO ? "Здесь прогресс живёт отдельно на каждом устройстве. Чтобы продолжить на другом, перенесите его кодом." : "Прогресс сохраняется в вашем аккаунте. Код пригодится, если занимаетесь ещё и по ссылке на GitHub."), h("div", { cls: "row" }, btn("Скопировать прогресс", give), btn("Вставить прогресс", take)), out, h("p", { cls: "small mut", id: "cloud" }))); mark();
 }
 
@@ -932,36 +985,37 @@ function bigTopic(T, kw) {
   const fin = () => { const bad = count(); if (all.some(([k]) => !(k in d()))) return; const anew = btn("Пройти тему заново", () => { S.g[key] = { t: Date.now(), d: {} }; save(); bigTopic(T, kw); }, "quiet"); if (!bad.length) return end.replaceChildren(h("p", { cls: "box" }, "Тема пройдена целиком, ошибок не осталось."), h("div", {}, anew)); end.replaceChildren(h("h2", {}, "Ошибки"), h("p", {}, `Осталось разобрать: ${bad.length}.`), h("div", {}, btn("Повторить ошибки", () => end.replaceChildren(h("h2", {}, "Ошибки ещё раз"), ...bad.map(b => one(b, all.findIndex(a => a[0] === b[0]) + 1, true))), "go"))); };
   let n = 0; const secs = T.parts.map((p, i) => h("section", { cls: "drill" }, h("p", { cls: "lvl" }, p.lvl || T.lvl), h("h2", {}, `${i + 1}. ${p.t}`), rules(p.rule), h("h3", {}, "Упражнения"), h("div", {}, p.ex.map((_, j) => { n++; return one(all[n - 1], n); }))));
   const from = all.findIndex(([k]) => !(k in d())); count(); const top = from > 0 ? h("div", {}, btn(`Продолжить с упражнения ${from + 1}`, () => els[all[from][0]].scrollIntoView(), "tea")) : "";
-  page(main(h("div", {}, h("p", { cls: "mut" }, T.ru), h("h1", { style: "font-size:32px" }, T.name)), cnt, top, kw && h("details", { open: from <= 0 }, h("summary", { style: "cursor:pointer;padding:8px 0;font-weight:600" }, "Как устроено это задание"), rules(KWT_HOW)), ...secs, end, h("div", {}, btn("Все темы", () => go("gram"), "quiet")))); fin();
+  page(main(h("div", {}, h("p", { cls: "mut" }, T.ru), h("h1", { style: "font-size:32px" }, T.name)), cnt, top, kw && h("details", { open: from <= 0 }, h("summary", { style: "cursor:pointer;padding:8px 0;font-weight:600" }, "Как устроено это задание"), rules(KWT_HOW)), ...secs, end, h("div", {}, btn("Все темы", () => go(kw ? "uoe" : "gram"), "quiet")))); fin();
 }
+const bigRow = (t, pre) => { const all = t.parts.reduce((a, p) => a + p.ex.length, 0), n = Object.keys(S.g[pre + t.id]?.d || {}).length; return h("button", { type: "button", cls: n >= all ? "udone" : "", on: () => go("gram-" + pre + t.id) }, h("b", {}, t.name), h("small", {}, `${t.ru}. ${plural(t.parts.length, "правило", "правила", "правил")}, ${plural(all, "упражнение", "упражнения", "упражнений")}`), h("span", { cls: "r" }, n >= all ? "✓ пройдено" : n ? `${n} из ${all}` : "")); };
 function gram(id) {
   const T = GT.find(t => "big-" + t.id === id), K = KWT.find(t => "kwt-" + t.id === id); if (T) return bigTopic(T); if (K) return bigTopic(K, true);
-  const row = (t, pre) => { const all = t.parts.reduce((a, p) => a + p.ex.length, 0), n = Object.keys(S.g[pre + t.id]?.d || {}).length; return h("button", { type: "button", on: () => go("gram-" + pre + t.id) }, h("b", {}, t.name), h("small", {}, `${t.ru}. ${plural(t.parts.length, "правило", "правила", "правил")}, ${plural(all, "упражнение", "упражнения", "упражнений")}`), h("span", { cls: "r" }, n ? `${n} из ${all}` : "новая")); };
-  page(main(h("h1", { style: "font-size:34px" }, "Грамматика"), h("h2", {}, "Темы от B2 до C2"), h("p", { cls: "mut" }, "Все правила темы по-русски, под каждым сразу упражнения. Место запоминается."), h("div", { cls: "list" }, GT.map(t => row(t, "big-"))),
-    h("h2", { style: "margin-top:14px" }, "Key Word Transformations"), h("p", { cls: "mut" }, "С самого начала: как устроено задание, потом по одной теме. Начинаем с B2."), h("div", { cls: "list" }, KWT.map(t => row(t, "kwt-"))),
-    h("h2", { style: "margin-top:14px" }, "Коротко"), h("div", { cls: "list" }, h("button", { type: "button", on: () => go("grammar") }, h("b", {}, "10 тем по 6 перефразирований"), h("small", {}, "Когда есть пять минут")))));
+  page(main(h("h1", { style: "font-size:34px" }, "Grammar"), h("div", {}, btn("Найти пробелы: тест на 10 минут", () => go("test"))), h("h2", {}, "Большие темы, B2–C2"), h("p", { cls: "mut" }, "Все правила темы по-русски, под каждым сразу упражнения. Место запоминается."), h("div", { cls: "list" }, GT.map(t => bigRow(t, "big-"))),
+    h("h2", { style: "margin-top:14px" }, "Короткие темы"), h("p", { cls: "mut" }, "Правило и упражнения минут на семь."), partList("gram"),
+    h("h2", { style: "margin-top:14px" }, "Перефразирования"), h("p", { cls: "mut" }, "По шесть предложений на тему."), h("div", { cls: "list" }, Object.entries(GRAMMAR).map(([k, g]) => h("button", { type: "button", on: () => go("grammar-" + k) }, h("b", {}, g.name), h("small", {}, g.items[0][0]), h("span", { cls: "r" }, S.g[k] ? `${S.g[k].ok} из 6` : ""))))));
 }
 
 /* ---------- маршруты ---------- */
-const TABS = [["home", "Сегодня"], ["words", "Слова"], ["plan", "Программа"], ["gram", "Грамматика"], ["talk", "Разговор"], ["more", "Ещё"]];
+const TABS = [["home", "Все разделы"], ["mine", "Мой список"], ["review", "Повторение"], ["time", "Время"], ["more", "Ещё"]];
 let state = {};
 function route(at) {
-  const p = location.hash.slice(1), [a, b] = [p.split("-")[0], p.slice(p.indexOf("-") + 1)], tab = { day: "home", "": "home", lesson: "words", lessons: "words", review: "more", mine: "words", grammar: "gram", texts: "more", text: "more", test: "more" }[a] || a;
+  const p = location.hash.slice(1), [a, b] = [p.split("-")[0], p.slice(p.indexOf("-") + 1)], tab = ["mine", "review", "time", "more"].includes(a) ? a : "home";
   $("#nav").replaceChildren(...TABS.map(([k, t]) => h("a", { href: "#" + k, "aria-current": k === tab ? "page" : null, on: e => { if (location.hash === "#" + k) { e.preventDefault(); route(); } } }, t)));
   $("#nav [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" });
-  state = {}; chat = null; const j = jump; jump = null;
-  if (a === "day") dayPage(b - 1, typeof at === "number" ? at : j ?? undefined);
-  else if (a === "words") wordsTab(p.includes("-") ? b : null); else if (a === "plan") program(); else if (a === "test") test(); else if (a === "more") more();
+  state = {}; chat = null;
+  if (a === "day") dayPage(b - 1, typeof at === "number" ? at : undefined);
+  else if (a === "words") wordsTab(p.includes("-") ? b : null); else if (a === "phrasal") wordsTab("phrasal"); else if (a === "formation") formation(p.includes("-") ? b : null); else if (a === "uoe") uoe(); else if (a === "reading" || a === "texts") reading(); else if (SOON[a]) soon(a); else if (a === "time") timePage();
+  else if (a === "part") { const [n, k] = b.split("-"); DAYS[n - 1] && parts(DAYS[n - 1]).some(([x]) => x === k) ? dayPage(n - 1, 0, k) : home(); } else if (a === "test") test(); else if (a === "more") more();
   else if (a === "lesson") lesson(b - 1, typeof at === "number" ? at : undefined);
-  else if (a === "lessons") page(main(h("h1", { style: "font-size:34px" }, "Слова и фразы уроков"), h("p", { cls: "mut" }, "Все наборы программы и три отдельных. Короткая разминка и 30 предложений вслух на каждый набор."), lessonList()));
-  else if (a === "review") review(); else if (a === "gram") gram(p.slice(5)); else if (a === "mine") mine(); else if (a === "grammar") grammar(p.includes("-") ? b : null); else if (a === "texts") texts(); else if (a === "text") texts(b - 1); else if (a === "talk") talk(); else home();
+  else if (a === "lessons") wordsTab();
+  else if (a === "review") review(); else if (a === "gram") gram(p.slice(5)); else if (a === "mine") mine(); else if (a === "grammar") grammar(p.includes("-") ? b : null); else if (a === "text") texts(b - 1); else if (a === "speaking" || a === "talk") talk(); else home();
 }
 addEventListener("hashchange", () => route());
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ d: state.d, pos: place(), v: S.v, chat: chat && { sc: chat.sc, log: chat.log }, say: $("#say")?.value }));
 const start = d => { let pos = d?.pos; if (!pos) try { pos = JSON.parse(localStorage.getItem(POS)); } catch (e) {} if (d?.v) S.v = newer(S.v, d.v);
   if (pos && (Date.now() - pos.t > 432e5 || pos.hash !== location.hash && location.hash && !d?.pos)) pos = null; if (pos && !location.hash && pos.hash && d?.pos) history.replaceState(null, "", pos.hash);
   const part = d?.d ?? pos?.d; route(typeof part === "number" && pos?.hash === location.hash ? part : typeof d?.d === "number" ? d.d : undefined); if (pos && pos.hash === location.hash && pos.y > 150) { back = pos; comeBack(); document.fonts?.ready.then(comeBack); setTimeout(comeBack, 400); setTimeout(() => { back = null; }, 4000); }
-  if (d?.chat?.log?.length > 1 && location.hash === "#talk") { converse(d.chat.sc, d.chat.log); if (d.say) $("#say").value = d.say; } };
+  if (d?.chat?.log?.length > 1 && /^#(talk|speaking)$/.test(location.hash)) { converse(d.chat.sc, d.chat.log); if (d.say) $("#say").value = d.say; } };
 try { history.scrollRestoration = "manual"; } catch (e) {}
 hot?.ready ? hot.ready(start) : start(hot?.data);
 }

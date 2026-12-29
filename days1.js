@@ -263,7 +263,7 @@ task:{type:"mcc",name:"Multiple-choice cloze",text:"Second-hand clothes once {{*
  why:["carry a stigma: нести на себе клеймо.","undergo a change: претерпеть изменение.","a source of pride: повод для гордости.","driven by: движимый чем-то.","stand out from the crowd: выделяться.","last: продлиться."]},
 talk:"What does ‘enough’ mean to you: money, things, work?"},
 
-{ id:"d7", review:["d1","d2","d3","d4","d5","d6"], title:"Week one, once more", ru:"Закрепляем неделю", words:[],
+{ id:"d7", review:["d1","d2","d3","d4","d5","d6"], title:"Mixed practice 1", ru:"Повторение первых шести тем", words:[],
 text:{title:"The person who starts on Tuesday",p:["Fresh starts have a calendar of their own. We begin on Mondays, on the first of the month, on birthdays with a nought in them. Shops know this, and so do gyms. Nobody, it appears, has ever changed their life on an ordinary Tuesday.",
  "There is some logic to it. A date with a shine on it helps us to put last week behind us and to feel, for an hour or two, like someone with a blank page. The danger is that the page must then stay perfect. One late night, one missed lesson, and the whole plan falls by the wayside until the next shiny date comes round.",
  "I used to be torn between two theories of myself: either I lacked discipline, or I had not yet found the right notebook. In the end I learnt the hard way that both were wrong. What I lacked was the ability to start again without ceremony, badly, in the middle of the week.",
@@ -277,5 +277,5 @@ task:{type:"kwt",name:"Key word transformations",items:[
  ["As soon as we arrived, it started to rain.","SOONER","No ___ than it started to rain.",["sooner had we arrived"],"No sooner had … than."],
  ["The only thing I need is a good night’s sleep.","ALL","___ a good night’s sleep.",["All I need is"],"All I need is: единственное, что нужно."],
  ["It’s pointless to think about the past all the time.","DWELLING","There’s no ___ the past.",["point dwelling on","point in dwelling on"],"There’s no point (in) + -ing; dwell on."]]},
-talk:"What went well in your first week of lessons, and what would you do differently?"}
+talk:"What has gone well in your studies lately, and what would you do differently?"}
 ];
