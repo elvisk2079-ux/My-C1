@@ -334,6 +334,40 @@ let jump = null;
 const lessonList = () => h("div", { cls: "list" }, LESSONS.map((l, i) => [l, i]).sort(([a], [b]) => (a.day ?? 99) - (b.day ?? 99)).map(([l, i]) => h("button", { type: "button", on: () => go("lesson-" + (i + 1)) }, h("b", {}, l.title + (l.day == null ? "" : l.single ? ": слова" : ": фразы")), h("small", {}, `${l.ru}. ${plural(l.words.length, "выражение", "выражения", "выражений")}, ${l.src}`), h("span", { cls: "r" }, `выучено ${learned(l)} из ${l.words.length}`))));
 
 /* одна длинная страница: карточки, трекер со всеми словами, ниже упражнения подряд */
+/* ---------- словообразование: семьи слов и три упражнения ---------- */
+const FAM_SINCE = Date.UTC(2026, 11, 29, 12, 0);  // раздел появился; у пройденных раньше «Слов» кнопка остаётся синей
+const POSN = { v: "глагол", n: "сущ.", adj: "прил.", adv: "наречие", prep: "предлог" };
+const famWords = l => l.single ? l.words.filter(w => FAMILY[w.id]) : [], famLine = w => FAMILY[w.id].f.map(x => `${x.en} (${POSN[x.pos]})`).join(", ");
+function famTable(l) {
+  return h("section", { cls: "drill", id: "fam" }, h("h2", {}, "Словообразование"), h("p", { cls: "mut" }, "Слово и его производные по частям речи. Нажмите на английское слово, чтобы послушать."), h("div", { cls: "fams" }, famWords(l).map(w => { const f = FAMILY[w.id], stem = w.en.replace(/^(to|an?|the|from the|in) /, "").replace(/ (for|to) something$/, "");
+    return h("div", { cls: "fam" }, h("h3", {}, stem), f.f.map(x => h("div", { cls: "fr" }, h("small", {}, POSN[x.pos]), btn(x.en, () => { quietNow(); voice(x.en).catch(() => {}); }, "en"), h("span", {}, x.ru))), f.note ? h("p", { cls: "small mut" }, f.note) : ""); })));
+}
+function famDrills(l, onHit) {
+  const sc = l.id + ".fam", ws = famWords(l).filter(w => FAMILY[w.id].s.length === 2), word = s => s.match(/\[\[(.*?)\]\]/)[1].split("|"), kinds = [];
+  const later2 = (w, s) => { const f = FAMILY[w.id], used = f.s.flatMap(word), c = f.f.slice(1).filter(x => !used.includes(x.en)); return c[0] || f.f.find((x, i) => i && x.en !== word(f.s[1])[0]) || f.f[1]; };
+  const alike = (x, y) => x.pos === y.pos && x.ru.split(/[,;]/)[0] === y.ru.split(/[,;]/)[0];
+  const cap = w => FAMILY[w.id].f[0].en.toUpperCase(), famNote = w => h("p", { cls: "note mut" }, "Вся семья: " + famLine(w) + ".");
+  const gapped = s => { const g = h("b", {}, "_____"), [a, b] = s.split(/\[\[.*?\]\]/); return [h("p", { cls: "en", style: "font-size:21px;line-height:1.4" }, a, g, b), g, a, b]; };
+  const make = {
+    pick(w, done, old) { const f = FAMILY[w.id], s = f.s[0], a = word(s)[0], base = a.toLowerCase(), [p, g] = gapped(s), fix = x => a === base ? x : x[0].toUpperCase() + x.slice(1), rest = shuffle([...new Set(f.f.map(x => x.en))].filter(x => x !== base && !f.no?.includes(x))).slice(0, 3);
+      if (old != null) { g.textContent = a; g.className = old ? "good" : "err"; return [p, famNote(w)]; }
+      const out = h("div", {}); return [p, choice(shuffle([a, ...rest.map(fix)]), a, done, () => { g.textContent = a; out.replaceChildren(famNote(w)); }), out]; },
+    gap(w, done, old) { const s = FAMILY[w.id].s[1], ans = word(s), [p, g, a, b] = gapped(s), head = h("p", { cls: "key" }, cap(w));
+      if (old != null) { g.textContent = ans[0]; g.className = old ? "good" : "err"; return [head, p, famNote(w)]; }
+      const out = h("div", {}), x = writer({ ans, full: ans.map(t => (a + t + b).trim()), line: true, done: v => { g.textContent = ans[0]; g.className = v ? "good" : "err"; out.replaceChildren(famNote(w)); done(v); } }); return [head, p, x.ta, x.el, out]; },
+    ru(w, done, old) { const x = later2(w), ans = [x.en, ...FAMILY[w.id].f.filter(y => y !== x && alike(x, y)).map(y => y.en)], head = h("p", {}, h("b", { cls: "key" }, cap(w)), ` → ${POSN[x.pos]}: ${x.ru}`);
+      if (old != null) return [head, h("p", { cls: "en " + (old ? "good" : "err"), style: "font-size:21px" }, x.en), famNote(w)];
+      const out = h("div", {}), y = writer({ ans, line: true, done: v => { out.replaceChildren(famNote(w)); done(v); } }); return [head, y.ta, y.el, out]; } };
+  const isDone = () => ["pick", "gap", "ru"].every(k => ws.every(w => vd(sc)[k + "." + w.id] !== undefined));
+  const check = () => { if (isDone() && !S.done[sc]) { S.done[sc] = Date.now(); save(); } onHit?.(); };
+  return [["pick", "Выбери форму", "Какая часть речи нужна в предложении?"], ["gap", "Напиши форму", "Как в экзамене: образуйте от слова заглавными буквами нужную форму."], ["ru", "Производное с русского", "Слово, часть речи и перевод. Напишите форму."]].map(([k, t, how], j) => {
+    const host = h("div", {}), foot = h("div", { cls: "row" }), mark = h("small", { cls: "good" });
+    const total = () => { const v = ws.map(w => vd(sc)[k + "." + w.id]); if (v.some(x => x === undefined)) { foot.replaceChildren(); return; } mark.textContent = "пройдено"; const bad = ws.filter((w, i) => !v[i]);
+      foot.replaceChildren(h("span", { cls: bad.length ? "err" : "good" }, bad.length ? `Ошибок: ${bad.length}.` : "Без ошибок."), bad.length ? btn(`Повторить ошибки (${bad.length})`, () => { redo(sc, k, bad.map(w => w.id)); draw(); }) : "", btn("Заново", () => { redo(sc, k); draw(); }, "quiet")); };
+    const draw = () => { host.replaceChildren(...mixed(ws, sc, k).map(w => { let once = false; const q = h("div", { cls: "q" }, ...make[k](w, ok => { if (once) return; once = true; setV(sc, k + "." + w.id, ok ? 1 : 0); total(); check(); }, vd(sc)[k + "." + w.id])); q.dataset.k = sc + "|" + k + "." + w.id; return q; })); total(); };
+    draw(); return h("section", { cls: "drill" }, h("h2", {}, `${11 + j}. ${t} `, mark), h("p", { cls: "mut" }, how), host, foot); });
+}
+
 function board(l, drills, { onHit } = {}) {
   const isDone = k => S.done[l.id + "." + k], track = h("div", { cls: "words" }), sum = h("p", { cls: "mut" }), rows = new Map(), miss = {};
   const row = w => { const x = h("div", {}, h("div", { cls: "en" }, w.en), h("small", {}, w.ru), dots(w.id)); rows.get(w.id)?.replaceWith(x); rows.set(w.id, x); return x; };
@@ -341,7 +375,7 @@ function board(l, drills, { onHit } = {}) {
   track.append(...l.words.map(row)); total();
   const secs = drills.map(([k, t], j) => { const host = h("div", {}), foot = h("div", { cls: "row" }), mark = h("small", { cls: "good" }, isDone(k) ? "пройдено" : "");
     const again = ws => { redo(l.id, k, ws?.map(w => w.id)); start(ws || l.words); };
-    const finish = (bad, quiet) => { if (!quiet || !isDone(k)) { S.done[l.id + "." + k] = Date.now(); save(); } mark.textContent = "пройдено"; total(); if (!quiet) onHit?.();
+    const finish = (bad, quiet) => { if (!isDone(k)) { S.done[l.id + "." + k] = Date.now(); save(); } mark.textContent = "пройдено"; total(); if (!quiet) onHit?.();
       foot.replaceChildren(h("span", { cls: bad?.length ? "err" : "good" }, bad?.length ? `Ошибок: ${bad.length}.` : "Без ошибок."), bad?.length ? btn(`Повторить ошибки (${bad.length})`, () => again(bad)) : "", btn("Заново", () => again(), "quiet")); };
     const start = words => { foot.replaceChildren();
       if (k === "cards") learnCards(host, words, () => { if (!isDone(k)) { S.done[l.id + ".cards"] = Date.now(); save(); } mark.textContent = "пройдено"; onHit?.(); host.replaceChildren(h("div", { cls: "box row" }, h("span", {}, "Все карточки пройдены. Листайте вниз."), btn("Ещё круг", () => again()))); }, l.id);
@@ -350,7 +384,8 @@ function board(l, drills, { onHit } = {}) {
     return h("section", { cls: "drill" }, k === "cards" ? "" : h("h2", {}, `${j}. ${t} `, mark), HOW[k] ? h("p", { cls: "mut" }, HOW[k]) : "", host, foot); });
   const from = drills.findIndex(([k]) => !isDone(k)), jumpTo = from > 0 ? h("div", {}, btn(`Продолжить с упражнения ${from}: ${drills[from][1].toLowerCase()}`, () => secs[from].scrollIntoView(), "tea")) : "";
   onWord = id => { const w = l.words.find(x => x.id === id); if (w) row(w); };
-  return h("div", { cls: "stack" }, jumpTo, secs[0], h("section", { cls: "drill" }, h("h2", {}, "Трекер"), sum, track), ...secs.slice(1));
+  const fam = famWords(l).length > 0, table = fam ? famTable(l) : "", extra = fam ? famDrills(l, onHit) : [];
+  return h("div", { cls: "stack" }, h("div", { cls: "row" }, jumpTo, fam ? btn("Словообразование", () => table.scrollIntoView()) : "", fam ? btn("Упражнения на формы", () => extra[0].scrollIntoView()) : ""), secs[0], h("section", { cls: "drill" }, h("h2", {}, "Трекер"), sum, track), table, ...secs.slice(1), ...extra);
 }
 
 function lesson(i) {
@@ -532,9 +567,9 @@ function speech(w) {
 function mono(w) { chat = null; page(main(h("h1", { style: "font-size:34px" }, w.q), h("p", { cls: "mut" }, "Попробуйте вставить: " + w.words.map(x => x[0]).join(", ")), speech(w), h("div", {}, btn("Другая тема", () => talk(), "quiet")))); }
 
 /* ---------- уроки по дням ---------- */
-const PARTS = [["warm", "Разминка", 3], ["words", "Фразы", 14], ["vocab", "Слова", 14], ["gram", "Грамматика", 7], ["text", "Текст", 5], ["shadow", "Shadowing", 8], ["task", "Задание C1", 4], ["talk", "Вслух", 2]];
+const PARTS = [["warm", "Разминка", 3], ["words", "Фразы", 14], ["vocab", "Слова", 22], ["gram", "Грамматика", 7], ["text", "Текст", 5], ["shadow", "Shadowing", 8], ["task", "Задание C1", 4], ["talk", "Вслух", 2]];
 const AGAIN = ["sit", "def", "ruen", "tr", "tf", "pick"];           // чем проверяем вчерашнее
-const dayDone = d => S.done[d.id + ".day"], partDone = (d, k) => (k === "words" || k === "vocab") && !d.review ? DAYDR.every(([x]) => S.done[d.id + (k === "vocab" ? "w." : ".") + x]) : S.done[d.id + ".p." + k];
+const dayDone = d => S.done[d.id + ".day"], partDone = (d, k) => (k === "words" || k === "vocab") && !d.review ? DAYDR.every(([x]) => S.done[d.id + (k === "vocab" ? "w." : ".") + x]) && (k === "words" || !!S.done[d.id + "w.fam"] || DAYDR.every(([x]) => S.done[d.id + "w." + x] < FAM_SINCE)) : S.done[d.id + ".p." + k];
 const isToday = t => { if (!t) return false; const a = new Date(t), b = new Date(); return a.toDateString() === b.toDateString(); };
 const curDay = () => DAYS.findIndex(d => !dayDone(d));
 const doneToday = () => DAYS.some(d => isToday(dayDone(d)));
